@@ -136,8 +136,14 @@ type Service struct {
 	// pricingCatalog resolves fixed-point estimates from the shared KV-backed model catalog.
 	pricingCatalog *pricing.Catalog
 
-	// shutdownOnce ensures shutdown is called only once.
+	// shutdownOnce ensures shutdown teardown runs only once.
 	shutdownOnce sync.Once
+
+	// shutdownRefreshWaiters counts concurrent Shutdown calls waiting for auto-refresh saves.
+	shutdownRefreshWaiters atomic.Int32
+
+	// shutdownCleanupStarted records whether one-time shutdown teardown has begun.
+	shutdownCleanupStarted atomic.Bool
 
 	// wsGateway manages websocket Gemini providers.
 	wsGateway *wsrelay.Manager
@@ -177,6 +183,12 @@ type Service struct {
 	antigravityRefreshPending map[string]*antigravityModelRefreshRequest
 	antigravityPersistPending map[string]*antigravityHintPersistRequest
 	antigravityPersistActive  map[string]*antigravityHintPersistRequest
+	// Antigravity published snapshot provenance and removal/disable fences owned by
+	// this Service instance; protected by antigravityCapabilityMu.
+	antigravityPublishedSnapshots map[string]antigravityPublishedSnapshotRef
+	antigravityRemovedEpochs      map[string]antigravityRemovedEpochEntry
+	antigravitySnapshotsClosed    bool
+	antigravitySuppressionOwner   atomic.Uint64
 }
 
 // SetResultPolicy sets an execution result policy on the underlying core auth manager.
