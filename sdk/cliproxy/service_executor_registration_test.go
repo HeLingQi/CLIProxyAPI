@@ -86,10 +86,7 @@ func TestRegisterAvailableExecutors(t *testing.T) {
 		"vertex",
 		"aistudio",
 		"antigravity",
-		"kimi",
-		"kimi-ai",
-		"kimi.ai",
-		"xai",
+		"copilot",
 		"openai-compatibility",
 		"plugin-provider",
 	}
