@@ -13,13 +13,10 @@ import (
 	_ "github.com/router-for-me/CLIProxyAPI/v8/internal/thinking/provider/codex"
 	_ "github.com/router-for-me/CLIProxyAPI/v8/internal/thinking/provider/gemini"
 	_ "github.com/router-for-me/CLIProxyAPI/v8/internal/thinking/provider/interactions"
-	_ "github.com/router-for-me/CLIProxyAPI/v8/internal/thinking/provider/kimi"
 	_ "github.com/router-for-me/CLIProxyAPI/v8/internal/thinking/provider/openai"
-	_ "github.com/router-for-me/CLIProxyAPI/v8/internal/thinking/provider/xai"
 
 	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
-	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/thinking"
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
 )
@@ -46,7 +43,7 @@ func registerTestModelsForProviders(t *testing.T, prefix string) {
 	t.Helper()
 	reg := registry.GetGlobalRegistry()
 	models := getTestModels()
-	for _, provider := range []string{"gemini", "antigravity", "claude", "openai", "codex", "kimi", "xai", "interactions"} {
+	for _, provider := range []string{"gemini", "antigravity", "claude", "openai", "codex", "interactions"} {
 		clientID := fmt.Sprintf("%s-%s", prefix, provider)
 		reg.RegisterClient(clientID, provider, models)
 		t.Cleanup(func() {
@@ -2392,310 +2389,6 @@ func TestThinkingE2EProviderTargets(t *testing.T) {
 	registerTestModelsForProviders(t, uid)
 
 	cases := []thinkingTestCase{
-		// Kimi target: emit the native thinking object and accept reasoning_effort only as legacy input.
-		{
-			name:         "K1",
-			from:         "openai",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model(high)",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model(high)","messages":[{"role":"user","content":"hi"}]}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "high",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
-			name:         "K2",
-			from:         "openai",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model(none)",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model(none)","messages":[{"role":"user","content":"hi"}]}`,
-			expectField:  "thinking.type",
-			expectValue:  "disabled",
-			expectAbsent: []string{"thinking.effort", "reasoning_effort"},
-		},
-		{
-			name:         "K3",
-			from:         "gemini",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model(32768)",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model(32768)","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "high",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
-			name:         "K4",
-			from:         "openai",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model(auto)",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model(auto)","messages":[{"role":"user","content":"hi"}]}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "medium",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
-			name:         "K5",
-			from:         "openai",
-			to:           "kimi",
-			model:        "kimi-tiered-thinking-model(none)",
-			inputJSON:    `{"model":"kimi-tiered-thinking-model(none)","messages":[{"role":"user","content":"hi"}]}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "low",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
-			name:         "K6",
-			from:         "openai",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","messages":[{"role":"user","content":"hi"}],"reasoning_effort":"high"}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "high",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
-			name:         "K7",
-			from:         "openai-response",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","input":[{"role":"user","content":"hi"}],"reasoning":{"effort":"none"}}`,
-			expectField:  "thinking.type",
-			expectValue:  "disabled",
-			expectAbsent: []string{"thinking.effort", "reasoning_effort"},
-		},
-		{
-			name:         "K8",
-			from:         "gemini",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"thinkingBudget":32768}}}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "high",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
-			name:         "K9",
-			from:         "gemini",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"thinkingBudget":8192}}}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "medium",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
-			name:         "K10",
-			from:         "claude",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","messages":[{"role":"user","content":"hi"}],"thinking":{"type":"enabled","budget_tokens":0}}`,
-			expectField:  "thinking.type",
-			expectValue:  "disabled",
-			expectAbsent: []string{"thinking.effort", "reasoning_effort"},
-		},
-		{
-			name:         "K11",
-			from:         "claude",
-			to:           "kimi",
-			model:        "kimi-tiered-thinking-model",
-			inputJSON:    `{"model":"kimi-tiered-thinking-model","messages":[{"role":"user","content":"hi"}],"thinking":{"type":"enabled","budget_tokens":0}}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "low",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
-			name:         "K12",
-			from:         "openai",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","messages":[{"role":"user","content":"hi"}],"reasoning_effort":"high","thinking":{"keep":"all"}}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "high",
-			expectField3: "thinking.keep",
-			expectValue3: "all",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
-			name:         "K13",
-			from:         "openai",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","messages":[{"role":"user","content":"hi"}],"thinking":{"type":"enabled","effort":"high","keep":"all"}}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "high",
-			expectField3: "thinking.keep",
-			expectValue3: "all",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
-			name:         "K14",
-			from:         "openai",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","messages":[{"role":"user","content":"hi"}],"thinking":{"type":"enabled","keep":"all"}}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.keep",
-			expectValue2: "all",
-			expectAbsent: []string{"thinking.effort", "reasoning_effort"},
-		},
-		{
-			name:         "K15",
-			from:         "openai",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","messages":[{"role":"user","content":"hi"}],"thinking":{"effort":"high"},"reasoning_effort":"low"}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "high",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
-			name:         "K16",
-			from:         "openai",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","messages":[{"role":"user","content":"hi"}],"reasoning_effort":"auto"}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "medium",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
-			name:         "K17",
-			from:         "gemini",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"thinkingBudget":64000}}}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "high",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-
-		// xAI target: Grok uses Responses-compatible reasoning.effort with Grok-specific levels.
-		{
-			name:        "X1",
-			from:        "openai",
-			to:          "xai",
-			model:       "xai-level-model(high)",
-			inputJSON:   `{"model":"xai-level-model(high)","messages":[{"role":"user","content":"hi"}]}`,
-			expectField: "reasoning.effort",
-			expectValue: "high",
-		},
-		{
-			name:        "X2",
-			from:        "openai",
-			to:          "xai",
-			model:       "xai-level-model(xhigh)",
-			inputJSON:   `{"model":"xai-level-model(xhigh)","messages":[{"role":"user","content":"hi"}]}`,
-			expectField: "reasoning.effort",
-			expectValue: "high",
-		},
-		{
-			name:        "X3",
-			from:        "openai-response",
-			to:          "xai",
-			model:       "xai-level-model(max)",
-			inputJSON:   `{"model":"xai-level-model(max)","input":[{"role":"user","content":"hi"}]}`,
-			expectField: "reasoning.effort",
-			expectValue: "high",
-		},
-		{
-			name:        "X4",
-			from:        "gemini",
-			to:          "xai",
-			model:       "xai-level-model(512)",
-			inputJSON:   `{"model":"xai-level-model(512)","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`,
-			expectField: "reasoning.effort",
-			expectValue: "low",
-		},
-		{
-			name:        "X5",
-			from:        "claude",
-			to:          "xai",
-			model:       "xai-level-model(0)",
-			inputJSON:   `{"model":"xai-level-model(0)","messages":[{"role":"user","content":"hi"}]}`,
-			expectField: "reasoning.effort",
-			expectValue: "none",
-		},
-		{
-			name:        "X6",
-			from:        "openai",
-			to:          "xai",
-			model:       "xai-level-model",
-			inputJSON:   `{"model":"xai-level-model","messages":[{"role":"user","content":"hi"}],"reasoning_effort":"xhigh"}`,
-			expectField: "reasoning.effort",
-			expectValue: "high",
-		},
-		{
-			name:        "X7",
-			from:        "openai-response",
-			to:          "xai",
-			model:       "xai-level-model",
-			inputJSON:   `{"model":"xai-level-model","input":[{"role":"user","content":"hi"}],"reasoning":{"effort":"minimal"}}`,
-			expectField: "reasoning.effort",
-			expectValue: "low",
-		},
-		{
-			name:        "X8",
-			from:        "gemini",
-			to:          "xai",
-			model:       "xai-level-model",
-			inputJSON:   `{"model":"xai-level-model","contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"thinkingBudget":32768}}}`,
-			expectField: "reasoning.effort",
-			expectValue: "high",
-		},
-		{
-			name:        "X9",
-			from:        "claude",
-			to:          "xai",
-			model:       "xai-level-model",
-			inputJSON:   `{"model":"xai-level-model","messages":[{"role":"user","content":"hi"}],"thinking":{"type":"enabled","budget_tokens":0}}`,
-			expectField: "reasoning.effort",
-			expectValue: "none",
-		},
-		{
-			name:        "X10",
-			from:        "claude",
-			to:          "xai",
-			model:       "xai-level-model",
-			inputJSON:   `{"model":"xai-level-model","messages":[{"role":"user","content":"hi"}],"thinking":{"type":"adaptive"},"output_config":{"effort":"max"}}`,
-			expectField: "reasoning.effort",
-			expectValue: "high",
-		},
-		{
-			name:        "X11",
-			from:        "gemini",
-			to:          "xai",
-			model:       "xai-level-model",
-			inputJSON:   `{"model":"xai-level-model","contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"thinkingBudget":64000}}}`,
-			expectField: "reasoning.effort",
-			expectValue: "high",
-		},
 
 		// Interactions target: native API uses generation_config.thinking_level and optional thinking_summaries.
 		{
@@ -2750,18 +2443,6 @@ func TestThinkingE2EProviderTargets(t *testing.T) {
 			expectValue: "minimal",
 		},
 		{
-			name:         "R3",
-			from:         "openai-response",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","input":"hi","reasoning":{"effort":"high"}}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "high",
-			expectAbsent: []string{"reasoning_effort"},
-		},
-		{
 			name:            "R4",
 			from:            "openai-response",
 			to:              "antigravity",
@@ -2774,24 +2455,6 @@ func TestThinkingE2EProviderTargets(t *testing.T) {
 	}
 
 	runThinkingTests(t, cases)
-}
-
-func TestThinkingE2EDevinModelUID(t *testing.T) {
-	cases := []struct {
-		name    string
-		model   string
-		wantUID string
-	}{
-		{"D1", "MODEL_GPT_5_2(32768)", "MODEL_GPT_5_2_XHIGH"},
-		{"D2", "glm-5-2(32769)", "glm-5-2-max"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := helps.ResolveDevinChatModelUID(tc.model, "", 0); got != tc.wantUID {
-				t.Errorf("model %q resolved to %q, want %q", tc.model, got, tc.wantUID)
-			}
-		})
-	}
 }
 
 // TestThinkingE2EInteractionsMatrix covers the Interactions protocol in both
@@ -2967,26 +2630,6 @@ func TestThinkingE2EInteractionsMatrix(t *testing.T) {
 			expectValue:     "8192",
 			includeThoughts: "",
 		},
-		{
-			name:         "OUT6",
-			from:         "interactions",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","generation_config":{"thinking_level":"high"},"input":"hi"}`,
-			expectField:  "thinking.type",
-			expectValue:  "enabled",
-			expectField2: "thinking.effort",
-			expectValue2: "high",
-		},
-		{
-			name:        "OUT7",
-			from:        "interactions",
-			to:          "xai",
-			model:       "xai-level-model",
-			inputJSON:   `{"model":"xai-level-model","generation_config":{"thinking_level":"high"},"input":"hi"}`,
-			expectField: "reasoning.effort",
-			expectValue: "high",
-		},
 		// Interactions as client: explicit off has to reach every provider's own way
 		// of saying no thinking.
 		{
@@ -3007,16 +2650,6 @@ func TestThinkingE2EInteractionsMatrix(t *testing.T) {
 			expectField:     "request.generationConfig.thinkingConfig.thinkingBudget",
 			expectValue:     "0",
 			includeThoughts: "",
-		},
-		{
-			name:         "OUT10",
-			from:         "interactions",
-			to:           "kimi",
-			model:        "kimi-toggle-thinking-model",
-			inputJSON:    `{"model":"kimi-toggle-thinking-model","generation_config":{"thinking_level":"none"},"input":"hi"}`,
-			expectField:  "thinking.type",
-			expectValue:  "disabled",
-			expectAbsent: []string{"thinking.effort", "reasoning_effort"},
 		},
 		// A level+budget model that allows zero expresses off by dropping
 		// thinkingConfig entirely, so an Interactions client reaches the same shape a

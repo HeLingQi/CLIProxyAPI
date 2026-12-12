@@ -188,30 +188,6 @@ func testGeminiMetaThoughtSignature() string {
 	return signature
 }
 
-func TestConvertGeminiRequestToCodex_PreservesMetaThoughtSignatureForMuseTarget(t *testing.T) {
-	signature := testGeminiMetaThoughtSignature()
-	payload := []byte(`{"contents":[{"role":"model","parts":[{"thought":true,"text":"internal reasoning","thoughtSignature":""},{"text":"visible answer"}]},{"role":"user","parts":[{"text":"continue"}]}]}`)
-	payload, _ = ojson.SetBytes(payload, "contents.0.parts.0.thoughtSignature", signature)
-
-	out, _ := ConvertGeminiRequestToCodex("muse-spark-1.3", payload, false)
-	input := ojson.GetBytesNoCopy(out, "input").Array()
-	if len(input) != 3 {
-		t.Fatalf("input len = %d, want reasoning+message+user. Output: %s", len(input), string(out))
-	}
-	if got := input[0].Get("type").String(); got != "reasoning" {
-		t.Fatalf("input.0 type = %q, want reasoning. Output: %s", got, string(out))
-	}
-	if got := input[0].Get("encrypted_content").String(); got != signature {
-		t.Fatalf("encrypted_content = %q, want Meta signature", got)
-	}
-	if got := input[0].Get("summary.0.text").String(); got != "internal reasoning" {
-		t.Fatalf("summary text = %q, want thought text. Output: %s", got, string(out))
-	}
-	if got := input[1].Get("content.0.text").String(); got != "visible answer" {
-		t.Fatalf("visible text = %q. Output: %s", got, string(out))
-	}
-}
-
 func TestConvertGeminiRequestToCodex_DropsMetaThoughtSignatureForNonMetaTargets(t *testing.T) {
 	signature := testGeminiMetaThoughtSignature()
 	payload := []byte(`{"contents":[{"role":"model","parts":[{"thought":true,"text":"internal reasoning","thoughtSignature":""},{"text":"visible answer"}]},{"role":"user","parts":[{"text":"continue"}]}]}`)
@@ -240,9 +216,6 @@ func testGeminiGPTThoughtSignature() string {
 
 func TestConvertGeminiRequestToCodex_NormalizesPrefixedAndCarrierSignatures(t *testing.T) {
 	gptSignature := testGeminiGPTThoughtSignature()
-	metaSignature := testGeminiMetaThoughtSignature()
-	// OpenRouter-appended suffix shape: one '.' plus 67 alphanumeric chars.
-	routedMetaSignature := metaSignature + "." + strings.Repeat("Ab3", 23)[:67]
 	cases := []struct {
 		name      string
 		model     string
@@ -252,10 +225,6 @@ func TestConvertGeminiRequestToCodex_NormalizesPrefixedAndCarrierSignatures(t *t
 	}{
 		{"gpt cache prefixed", "gpt-5.1-codex", "gpt#" + gptSignature, gptSignature, true},
 		{"carrier wrapped gpt prefixed", "gpt-5.1-codex", encodeGeminiCodexThoughtSignature("gpt#" + gptSignature), gptSignature, true},
-		{"carrier wrapped meta", "muse-spark-1.3", encodeGeminiCodexThoughtSignature(metaSignature), metaSignature, true},
-		{"carrier wrapped meta to gpt target", "gpt-5.1-codex", encodeGeminiCodexThoughtSignature(metaSignature), "", false},
-		{"carrier wrapped routed meta", "meta/muse-wonder", encodeGeminiCodexThoughtSignature(routedMetaSignature), routedMetaSignature, true},
-		{"carrier wrapped routed meta to gpt target", "gpt-5.1-codex", encodeGeminiCodexThoughtSignature(routedMetaSignature), "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

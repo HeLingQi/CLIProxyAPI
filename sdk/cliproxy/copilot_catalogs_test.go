@@ -39,7 +39,7 @@ func copilotTestPublisher(t *testing.T) func([]*registry.ModelInfo) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sources := registry.CatalogSources{Catalog: filepath.Join(dir, "models.json"), CodexCatalog: filepath.Join(dir, "codex_client_models.json"), DevinCatalog: filepath.Join(dir, "devin_models.json")}
+	sources := registry.CatalogSources{Catalog: filepath.Join(dir, "models.json"), CodexCatalog: filepath.Join(dir, "codex_client_models.json")}
 	raw, err := os.ReadFile(sources.Catalog)
 	if err != nil {
 		t.Fatal(err)

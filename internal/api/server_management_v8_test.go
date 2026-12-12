@@ -122,7 +122,6 @@ func TestManagementV8IndependentContract(t *testing.T) {
 		query, channel string
 	}{
 		{"Copilot", "copilot"},
-		{"Devin", "devin"},
 	} {
 		prefix := tc.channel + "/"
 		v8Models := ojson.Get(request(http.MethodGet, "/v8/management/routing/model-definitions/"+tc.query, "", http.StatusOK), "models").Array()

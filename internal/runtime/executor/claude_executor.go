@@ -542,7 +542,7 @@ func (e *ClaudeExecutor) claudeWebSearchResultCacheScope(ctx context.Context, au
 	if !sourceFormatEqual(from, sdktranslator.FormatOpenAIResponse) {
 		return "", 0, 0
 	}
-	sessionKey := xaiReasoningReplayIsolateSessionKey(ctx, codexReasoningReplaySessionKey(ctx, from, req, opts, originalPayload))
+	sessionKey := isolateReplaySessionKey(ctx, codexReasoningReplaySessionKey(ctx, from, req, opts, originalPayload))
 	if sessionKey == "" {
 		return "", 0, 0
 	}

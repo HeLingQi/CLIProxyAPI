@@ -1095,11 +1095,6 @@ var oauthV8Provider = map[string]string{
 	"anthropic-auth-url":    "claude",
 	"codex-auth-url":        "codex",
 	"antigravity-auth-url":  "antigravity",
-	"kimi-auth-url":         "kimi",
-	"kimi-ai-auth-url":      "kimi-ai",
-	"xai-auth-url":          "xai",
-	"devin-auth-url":        "devin",
-	"meta-auth-url":         "meta",
 	"google-ultra-auth-url": "google-ultra",
 }
 

@@ -12,7 +12,6 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/pricing"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/redisqueue"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
-	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/usagehistory"
 	sdkaccess "github.com/router-for-me/CLIProxyAPI/v8/sdk/access"
@@ -493,12 +492,9 @@ func (s *Service) startModelCatalogUpdaters(ctx context.Context) {
 	s.cfgMu.RLock()
 	cfg := s.cfg
 	s.cfgMu.RUnlock()
-	proxyURL := ""
 	if cfg != nil {
 		registry.StartModelCatalogUpdatersWithProxyProvider(ctx, cfg.Models, cfg.Home.Enabled, s.currentProxyURL)
-		proxyURL = cfg.ProxyURL
 	}
-	executor.StartXAIVersionUpdater(ctx, proxyURL)
 	sdkAuth.StartAntigravityVersionUpdaterWithProxyProvider(ctx, s.currentProxyURL)
 }
 

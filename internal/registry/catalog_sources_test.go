@@ -26,7 +26,6 @@ func TestCatalogFetcherSources(t *testing.T) {
 	}{
 		{"general", embeddedModelsJSON, validateCatalogBytes},
 		{"codex", embeddedCodexClientModelsJSON, ValidateCodexClientModelsJSON},
-		{"devin", embeddedDevinModelsJSON, validateDevinCatalogBytes},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var officialHits atomic.Int32
@@ -135,11 +134,9 @@ func TestCatalogRefreshKeepsLastValidData(t *testing.T) {
 func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 	oldModels := getModels()
 	oldCodex, _ := GetCodexClientModelsSnapshot()
-	oldDevin, _ := GetDevinModelsSnapshot()
 	oldModelsURLs := modelsURLs
 	oldGeneralPublish := generalCatalogUpdater.publish
 	oldCodexPublish := codexCatalogUpdater.publish
-	oldDevinPublish := devinCatalogUpdater.publish
 	catalogRuntime.Lock()
 	oldCtx, oldLocal, oldSources, oldHome := catalogRuntime.ctx, catalogRuntime.local, catalogRuntime.sources, catalogRuntime.home
 	catalogRuntime.Unlock()
@@ -162,7 +159,6 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 		modelsCatalogStore.data = oldModels
 		modelsCatalogStore.mu.Unlock()
 		_, _ = loadCodexClientModelsFromBytes(oldCodex, "restore")
-		_, _ = loadDevinModelsFromBytes(oldDevin, "restore")
 		SetLocalModelCatalogs(oldLocal)
 		generalCatalogUpdater.mu.Lock()
 		if generalCatalogUpdater.cancel != nil {
@@ -182,15 +178,6 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 		codexCatalogUpdater.source = ""
 		codexCatalogUpdater.publish = oldCodexPublish
 		codexCatalogUpdater.mu.Unlock()
-		devinCatalogUpdater.mu.Lock()
-		if devinCatalogUpdater.cancel != nil {
-			devinCatalogUpdater.cancel()
-		}
-		devinCatalogUpdater.cancel = nil
-		devinCatalogUpdater.ctx = nil
-		devinCatalogUpdater.source = ""
-		devinCatalogUpdater.publish = oldDevinPublish
-		devinCatalogUpdater.mu.Unlock()
 		modelsURLs = oldModelsURLs
 		catalogRuntime.Lock()
 		catalogRuntime.ctx = oldCtx
@@ -204,7 +191,6 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 
 	generalPublished := make(chan struct{}, 8)
 	codexPublished := make(chan struct{}, 8)
-	devinPublished := make(chan struct{}, 8)
 	generalCatalogUpdater.mu.Lock()
 	generalCatalogUpdater.publish = func(data []byte) ([]string, error) {
 		changed, errPub := oldGeneralPublish(data)
@@ -229,18 +215,6 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 		return changed, errPub
 	}
 	codexCatalogUpdater.mu.Unlock()
-	devinCatalogUpdater.mu.Lock()
-	devinCatalogUpdater.publish = func(data []byte) ([]string, error) {
-		changed, errPub := oldDevinPublish(data)
-		if errPub == nil {
-			select {
-			case devinPublished <- struct{}{}:
-			default:
-			}
-		}
-		return changed, errPub
-	}
-	devinCatalogUpdater.mu.Unlock()
 
 	var generalPayload atomic.Value
 	generalPayload.Store(embeddedModelsJSON)
@@ -258,23 +232,13 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 	}))
 	defer codexSrv.Close()
 
-	var devinPayload atomic.Value
-	devinPayload.Store(embeddedDevinModelsJSON)
-	var devinHits atomic.Int32
-	devinSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		devinHits.Add(1)
-		_, _ = w.Write(devinPayload.Load().([]byte))
-	}))
-	defer devinSrv.Close()
-
 	SetLocalModelCatalogs(false)
 	sources := CatalogSources{
 		Catalog:      generalSrv.URL,
 		CodexCatalog: codexSrv.URL,
-		DevinCatalog: devinSrv.URL,
 	}
 	StartModelCatalogUpdaters(ctx, sources, false)
-	for _, ch := range []<-chan struct{}{generalPublished, codexPublished, devinPublished} {
+	for _, ch := range []<-chan struct{}{generalPublished, codexPublished} {
 		select {
 		case <-ch:
 		case <-time.After(5 * time.Second):
@@ -304,7 +268,6 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 		t.Fatal(err)
 	}
 	generalPayload.Store(mutatedGeneralBytes)
-	devinPayload.Store([]byte(`{"devin":[{"id":"devin/on-demand-7039","display_name":"Devin On-Demand 7039"}]}`))
 
 	cbMu.Lock()
 	notified = nil
@@ -314,11 +277,11 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 	if errRefresh != nil {
 		t.Fatalf("RefreshModelCatalogs failed: %v", errRefresh)
 	}
-	if res.Catalog != generalSrv.URL || res.CodexCatalog != codexSrv.URL || res.DevinCatalog != devinSrv.URL {
+	if res.Catalog != generalSrv.URL || res.CodexCatalog != codexSrv.URL {
 		t.Fatalf("unexpected sources in result: %+v", res)
 	}
-	if !slices.Contains(res.ChangedProviders, "claude") || !slices.Contains(res.ChangedProviders, "devin") {
-		t.Fatalf("changed_providers = %v, want claude and devin", res.ChangedProviders)
+	if !slices.Contains(res.ChangedProviders, "claude") {
+		t.Fatalf("changed_providers = %v, want claude", res.ChangedProviders)
 	}
 	foundClaude := false
 	for _, m := range GetStaticModelDefinitionsByChannel("claude") {
@@ -329,9 +292,6 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 	}
 	if !foundClaude {
 		t.Fatal("expected claude-on-demand-7039 to be present after on-demand refresh")
-	}
-	if LookupDevinModel("devin/on-demand-7039") == nil {
-		t.Fatal("expected devin/on-demand-7039 to be present after on-demand refresh")
 	}
 	cbMu.Lock()
 	gotNotified := append([][]string(nil), notified...)
@@ -345,15 +305,14 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 	UpdateModelCatalogSources(CatalogSources{}, true)
 	generalBefore := generalHits.Load()
 	codexBefore := codexHits.Load()
-	devinBefore := devinHits.Load()
 	policyRes, errPolicy := RefreshModelCatalogs(ctx)
 	if errPolicy != nil {
 		t.Fatalf("RefreshModelCatalogs under local+Home policy failed: %v", errPolicy)
 	}
-	if policyRes.Catalog != "disabled" || policyRes.CodexCatalog != embeddedCatalogSource || policyRes.DevinCatalog != "disabled" {
+	if policyRes.Catalog != "disabled" || policyRes.CodexCatalog != embeddedCatalogSource {
 		t.Fatalf("unexpected policy sources: %+v", policyRes)
 	}
-	if generalHits.Load() != generalBefore || codexHits.Load() != codexBefore || devinHits.Load() != devinBefore {
+	if generalHits.Load() != generalBefore || codexHits.Load() != codexBefore {
 		t.Fatal("RefreshModelCatalogs performed remote fetch for disabled or embedded catalogs")
 	}
 
@@ -438,7 +397,7 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 	}
 
 	// Verify credential notification fires immediately when one catalog publishes even if another is still fetching.
-	for _, ch := range []chan struct{}{generalPublished, codexPublished, devinPublished} {
+	for _, ch := range []chan struct{}{generalPublished, codexPublished} {
 		for len(ch) > 0 {
 			<-ch
 		}
@@ -465,9 +424,8 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 	UpdateModelCatalogSources(CatalogSources{
 		Catalog:      generalSrv.URL,
 		CodexCatalog: codexBlockSrv.URL,
-		DevinCatalog: devinSrv.URL,
 	}, false)
-	for _, ch := range []<-chan struct{}{generalPublished, codexPublished, devinPublished} {
+	for _, ch := range []<-chan struct{}{generalPublished, codexPublished} {
 		select {
 		case <-ch:
 		case <-time.After(5 * time.Second):
@@ -475,19 +433,39 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 		}
 	}
 
-	devinNotified := make(chan struct{}, 1)
+	// Publish a further general change so the unblocked catalog reports one.
+	var generalRaw map[string]json.RawMessage
+	if err := json.Unmarshal(mutatedGeneralBytes, &generalRaw); err != nil {
+		t.Fatal(err)
+	}
+	var generalClaude []map[string]any
+	if err := json.Unmarshal(generalRaw["claude"], &generalClaude); err != nil {
+		t.Fatal(err)
+	}
+	generalClaude = append(generalClaude, map[string]any{"id": "claude-notify-7039", "display_name": "Claude Notify 7039"})
+	generalClaudeBytes, err := json.Marshal(generalClaude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generalRaw["claude"] = generalClaudeBytes
+	generalNotifyBytes, err := json.Marshal(generalRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generalPayload.Store(generalNotifyBytes)
+
 	refreshCallbackMu.Lock()
+	generalNotified := make(chan struct{}, 1)
 	refreshCallback = func(providers []string) {
-		if slices.Contains(providers, "devin") {
+		if slices.Contains(providers, "claude") {
 			select {
-			case devinNotified <- struct{}{}:
+			case generalNotified <- struct{}{}:
 			default:
 			}
 		}
 	}
 	refreshCallbackMu.Unlock()
 
-	devinPayload.Store([]byte(`{"devin":[{"id":"devin/immediate-notify-7039","display_name":"Devin Immediate Notify 7039"}]}`))
 	blockCodexActive.Store(true)
 	refreshDone := make(chan error, 1)
 	go func() {
@@ -496,7 +474,7 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 	}()
 	<-blockCodex
 	select {
-	case <-devinNotified:
+	case <-generalNotified:
 	case <-time.After(5 * time.Second):
 		t.Fatal("credential notification was blocked by another catalog's in-flight fetch")
 	}
@@ -510,7 +488,7 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer brokenPrimary.Close()
-	for _, ch := range []chan struct{}{generalPublished, codexPublished, devinPublished} {
+	for _, ch := range []chan struct{}{generalPublished, codexPublished} {
 		for len(ch) > 0 {
 			<-ch
 		}
@@ -519,7 +497,6 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 	UpdateModelCatalogSources(CatalogSources{
 		Catalog:      "",
 		CodexCatalog: codexSrv.URL,
-		DevinCatalog: devinSrv.URL,
 	}, false)
 	for _, ch := range []<-chan struct{}{generalPublished, codexPublished} {
 		select {
@@ -686,7 +663,7 @@ func TestCatalogFetcherTimesOutStalledPrimaryAndFailsOver(t *testing.T) {
 func TestReadCatalogSourceProxyHandling(t *testing.T) {
 	t.Run("configured_http_proxy", func(t *testing.T) {
 		targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write(embeddedDevinModelsJSON)
+			_, _ = w.Write(embeddedCodexClientModelsJSON)
 		}))
 		defer targetSrv.Close()
 
@@ -728,7 +705,7 @@ func TestReadCatalogSourceProxyHandling(t *testing.T) {
 		if !proxied.Load() {
 			t.Fatal("expected readCatalogSource to route through configured proxy")
 		}
-		if string(data) != string(embeddedDevinModelsJSON) {
+		if string(data) != string(embeddedCodexClientModelsJSON) {
 			t.Fatal("readCatalogSource returned unexpected payload")
 		}
 	})
@@ -756,7 +733,7 @@ func TestReadCatalogSourceProxyHandling(t *testing.T) {
 		var targetHits atomic.Int32
 		targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			targetHits.Add(1)
-			_, _ = w.Write(embeddedDevinModelsJSON)
+			_, _ = w.Write(embeddedCodexClientModelsJSON)
 		}))
 		defer targetSrv.Close()
 
@@ -774,8 +751,8 @@ func TestReadCatalogSourceProxyHandling(t *testing.T) {
 	})
 
 	t.Run("local_file_ignores_invalid_proxy", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "devin.json")
-		if errWrite := os.WriteFile(path, embeddedDevinModelsJSON, 0600); errWrite != nil {
+		path := filepath.Join(t.TempDir(), "codex.json")
+		if errWrite := os.WriteFile(path, embeddedCodexClientModelsJSON, 0600); errWrite != nil {
 			t.Fatal(errWrite)
 		}
 		ctx := withCatalogProxyURL(context.Background(), "ftp://bad-proxy:21")
@@ -783,7 +760,7 @@ func TestReadCatalogSourceProxyHandling(t *testing.T) {
 		if errRead != nil {
 			t.Fatalf("readCatalogSource(local) error = %v", errRead)
 		}
-		if string(data) != string(embeddedDevinModelsJSON) {
+		if string(data) != string(embeddedCodexClientModelsJSON) {
 			t.Fatal("readCatalogSource(local) returned unexpected payload")
 		}
 	})
@@ -792,8 +769,7 @@ func TestReadCatalogSourceProxyHandling(t *testing.T) {
 func TestRefreshModelCatalogsUsesActiveUpdaterProxyAtomicallyOnConcurrentReload(t *testing.T) {
 	oldModels := getModels()
 	oldCodex, _ := GetCodexClientModelsSnapshot()
-	oldDevin, _ := GetDevinModelsSnapshot()
-	oldDevinPublish := devinCatalogUpdater.publish
+	oldCodexPublish := codexCatalogUpdater.publish
 	catalogRuntime.Lock()
 	oldCtx, oldLocal, oldSources, oldHome, oldProvider := catalogRuntime.ctx, catalogRuntime.local, catalogRuntime.sources, catalogRuntime.home, catalogRuntime.proxyProvider
 	catalogRuntime.Unlock()
@@ -805,9 +781,8 @@ func TestRefreshModelCatalogsUsesActiveUpdaterProxyAtomicallyOnConcurrentReload(
 		modelsCatalogStore.data = oldModels
 		modelsCatalogStore.mu.Unlock()
 		_, _ = loadCodexClientModelsFromBytes(oldCodex, "restore")
-		_, _ = loadDevinModelsFromBytes(oldDevin, "restore")
 		SetLocalModelCatalogs(oldLocal)
-		for _, u := range []*catalogUpdater{generalCatalogUpdater, codexCatalogUpdater, devinCatalogUpdater} {
+		for _, u := range []*catalogUpdater{generalCatalogUpdater, codexCatalogUpdater} {
 			u.mu.Lock()
 			if u.cancel != nil {
 				u.cancel()
@@ -818,9 +793,9 @@ func TestRefreshModelCatalogsUsesActiveUpdaterProxyAtomicallyOnConcurrentReload(
 			u.proxyURL = ""
 			u.mu.Unlock()
 		}
-		devinCatalogUpdater.mu.Lock()
-		devinCatalogUpdater.publish = oldDevinPublish
-		devinCatalogUpdater.mu.Unlock()
+		codexCatalogUpdater.mu.Lock()
+		codexCatalogUpdater.publish = oldCodexPublish
+		codexCatalogUpdater.mu.Unlock()
 		catalogRuntime.Lock()
 		catalogRuntime.ctx = oldCtx
 		catalogRuntime.sources = oldSources
@@ -830,19 +805,19 @@ func TestRefreshModelCatalogsUsesActiveUpdaterProxyAtomicallyOnConcurrentReload(
 		catalogRuntime.Unlock()
 	})
 
-	devinPublished := make(chan struct{}, 8)
-	devinCatalogUpdater.mu.Lock()
-	devinCatalogUpdater.publish = func(data []byte) ([]string, error) {
-		changed, errPub := oldDevinPublish(data)
+	codexPublished := make(chan struct{}, 8)
+	codexCatalogUpdater.mu.Lock()
+	codexCatalogUpdater.publish = func(data []byte) ([]string, error) {
+		changed, errPub := oldCodexPublish(data)
 		if errPub == nil {
 			select {
-			case devinPublished <- struct{}{}:
+			case codexPublished <- struct{}{}:
 			default:
 			}
 		}
 		return changed, errPub
 	}
-	devinCatalogUpdater.mu.Unlock()
+	codexCatalogUpdater.mu.Unlock()
 
 	writeLocal := func(name string, data []byte) string {
 		t.Helper()
@@ -853,10 +828,9 @@ func TestRefreshModelCatalogsUsesActiveUpdaterProxyAtomicallyOnConcurrentReload(
 		return path
 	}
 	generalPath := writeLocal("models.json", embeddedModelsJSON)
-	codexPath := writeLocal("codex.json", embeddedCodexClientModelsJSON)
 
-	payloadA := []byte(`{"devin":[{"id":"devin/atomic-a-8776","display_name":"Atomic A"}]}`)
-	payloadB := []byte(`{"devin":[{"id":"devin/atomic-b-8776","display_name":"Atomic B"}]}`)
+	payloadA := embeddedCodexClientModelsJSON
+	payloadB := embeddedCodexClientModelsJSON
 
 	srvA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(payloadA)
@@ -923,18 +897,17 @@ func TestRefreshModelCatalogsUsesActiveUpdaterProxyAtomicallyOnConcurrentReload(
 	SetLocalModelCatalogs(false)
 	StartModelCatalogUpdatersWithProxyProvider(ctx, CatalogSources{
 		Catalog:      generalPath,
-		CodexCatalog: codexPath,
-		DevinCatalog: srvA.URL,
+		CodexCatalog: srvA.URL,
 	}, false, proxyProvider)
 
 	select {
-	case <-devinPublished:
+	case <-codexPublished:
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for initial srvA publication")
 	}
 
 	// Pause RefreshModelCatalogs right after it captures the pre-reload proxy snapshot
-	// and before refreshOnDemandWithProxy acquires devinCatalogUpdater.mu.
+	// and before refreshOnDemandWithProxy acquires codexCatalogUpdater.mu.
 	trapNextProviderCall.Store(true)
 	type refreshOut struct {
 		res CatalogRefreshResult
@@ -953,16 +926,15 @@ func TestRefreshModelCatalogsUsesActiveUpdaterProxyAtomicallyOnConcurrentReload(
 	}
 
 	// While RefreshModelCatalogs is paused with a stale "direct" snapshot, hot-reload
-	// both proxy-url and DevinCatalog to proxySrv + srvB.
+	// both proxy-url and CodexCatalog to proxySrv + srvB.
 	currentProxy.Store(proxySrv.URL)
 	UpdateModelCatalogSources(CatalogSources{
 		Catalog:      generalPath,
-		CodexCatalog: codexPath,
-		DevinCatalog: srvB.URL,
+		CodexCatalog: srvB.URL,
 	}, false)
 
 	select {
-	case <-devinPublished:
+	case <-codexPublished:
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for hot-reloaded srvB publication")
 	}
@@ -970,7 +942,7 @@ func TestRefreshModelCatalogsUsesActiveUpdaterProxyAtomicallyOnConcurrentReload(
 	srvBProxiedHits.Store(0)
 
 	// Resume RefreshModelCatalogs; it must atomically read srvB and proxySrv.URL
-	// under devinCatalogUpdater.mu instead of fetching srvB directly with the stale snapshot.
+	// under codexCatalogUpdater.mu instead of fetching srvB directly with the stale snapshot.
 	close(releaseRefreshSnapshot)
 
 	select {
@@ -978,8 +950,8 @@ func TestRefreshModelCatalogsUsesActiveUpdaterProxyAtomicallyOnConcurrentReload(
 		if out.err != nil {
 			t.Fatalf("RefreshModelCatalogs() error = %v", out.err)
 		}
-		if out.res.DevinCatalog != srvB.URL {
-			t.Fatalf("DevinCatalog = %q, want %q", out.res.DevinCatalog, srvB.URL)
+		if out.res.CodexCatalog != srvB.URL {
+			t.Fatalf("CodexCatalog = %q, want %q", out.res.CodexCatalog, srvB.URL)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for RefreshModelCatalogs completion")

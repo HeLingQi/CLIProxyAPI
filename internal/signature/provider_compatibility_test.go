@@ -1,9 +1,10 @@
 package signature
 
 import (
-	"github.com/MoeForge/moego/base64"
 	"strings"
 	"testing"
+
+	"github.com/MoeForge/moego/base64"
 
 	"github.com/MoeForge/moego/ojson"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -41,7 +42,6 @@ func TestBase64AlphabetSet_MatchesEncoderAlphabets(t *testing.T) {
 	}{
 		{"grok unpadded std", grokEncryptedContentCharSet, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"},
 		{"gpt base64url", gptReasoningSignatureCharSet, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_="},
-		{"meta base64url unpadded", metaReasoningSignatureCharSet, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"},
 	}
 	for _, tc := range cases {
 		allowed := map[byte]bool{}
@@ -75,7 +75,6 @@ func replaySafeEnvelopeFixtures(t *testing.T) map[string]struct {
 		"gemini protobuf field2":  {testGeminiThoughtSignatureEnvelope(), SignatureProviderGemini},
 		"gemini vertex bare tink": {testGeminiBareTinkSignature(405), SignatureProviderGemini},
 		"gpt fernet":              {testGPTReasoningSignature(), SignatureProviderGPT},
-		"meta muse":               {testMetaReasoningSignature(1024), SignatureProviderMeta},
 	}
 }
 
@@ -499,7 +498,6 @@ func TestSignatureProviderFromModelName_AnthropicAliases(t *testing.T) {
 		{model: "gpt-router:opus-4-6:thinking", want: SignatureProviderClaude},
 		{model: "provider/gemini-3-flash:high", want: SignatureProviderGemini},
 		{model: "claude-router/gemini-3-flash:high", want: SignatureProviderGemini},
-		{model: "openai-compatible/muse-spark-1.3:beta", want: SignatureProviderMeta},
 		{model: "anthropic/custom-model:thinking", want: SignatureProviderClaude},
 		{model: "gpt-router/custom-model:high", want: SignatureProviderGPT},
 	}

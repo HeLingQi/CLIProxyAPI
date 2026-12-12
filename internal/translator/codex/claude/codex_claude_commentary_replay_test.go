@@ -331,14 +331,6 @@ func TestConvertClaudeRequestToCodex_AssistantTextPhaseInference(t *testing.T) {
 				fn:   func() ([]byte, error) { return ConvertClaudeRequestToCodex("grok-4.5", payload, false) },
 			},
 			{
-				name: "codex meta muse",
-				fn:   func() ([]byte, error) { return ConvertClaudeRequestToCodex("muse-spark-1.3", payload, false) },
-			},
-			{
-				name: "codex kimi",
-				fn:   func() ([]byte, error) { return ConvertClaudeRequestToCodex("kimi-k2.5", payload, false) },
-			},
-			{
 				name: "generic responses unknown model",
 				fn:   func() ([]byte, error) { return ConvertClaudeRequestToResponses("my-unknown-model", payload, false) },
 			},

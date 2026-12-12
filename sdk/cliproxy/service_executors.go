@@ -408,19 +408,6 @@ func (s *Service) registerExecutorForAuth(a *coreauth.Auth, forceReplace bool) {
 			}
 		}
 		s.registerExecutor(executor.NewClaudeExecutor(cfg))
-	case "kimi", "kimi-ai", "kimi.ai", "kimi.com":
-		s.registerExecutor(executor.NewKimiExecutor(cfg))
-	case "xai":
-		if !forceReplace {
-			existingExecutor, hasExecutor := s.ownedExecutor("xai")
-			if hasExecutor {
-				existingXAIAutoExecutor, isXAIAutoExecutor := existingExecutor.(*executor.XAIAutoExecutor)
-				if isXAIAutoExecutor && existingXAIAutoExecutor.UsesConfig(cfg) {
-					return
-				}
-			}
-		}
-		s.registerExecutor(executor.NewXAIAutoExecutor(cfg))
 	case "copilot":
 		if existing, found := s.ownedExecutor("copilot"); found {
 			if previous, ok := existing.(*executor.CopilotExecutor); ok {
@@ -429,10 +416,6 @@ func (s *Service) registerExecutorForAuth(a *coreauth.Auth, forceReplace bool) {
 			}
 		}
 		s.registerExecutor(executor.NewCopilotExecutor(cfg))
-	case "devin":
-		s.registerExecutor(executor.NewDevinExecutor(cfg))
-	case "meta":
-		s.registerExecutor(executor.NewMetaExecutor(cfg))
 	default:
 		providerKey := strings.ToLower(strings.TrimSpace(a.Provider))
 		if providerKey == "" {

@@ -98,14 +98,7 @@ func detectChangedProviders(oldData, newData *staticModelsJSON) []string {
 		{"codex", oldData.CodexPlus, newData.CodexPlus},
 		{"codex", oldData.CodexPro, newData.CodexPro},
 		{"copilot", oldData.Copilot, newData.Copilot},
-		{"kimi", oldData.Kimi, newData.Kimi},
-		{"kimi-ai", oldData.Kimi, newData.Kimi},
-		{"kimi.ai", oldData.Kimi, newData.Kimi},
-		{"kimi.com", oldData.Kimi, newData.Kimi},
 		{"antigravity", oldData.Antigravity, newData.Antigravity},
-		{"xai", oldData.XAI, newData.XAI},
-		{"devin", oldData.Devin, newData.Devin},
-		{"meta", oldData.Meta, newData.Meta},
 		{"google-ultra", oldData.GoogleUltra, newData.GoogleUltra},
 	}
 
@@ -233,10 +226,7 @@ func validateModelsCatalog(data *staticModelsJSON) error {
 		{name: "codex-plus", models: data.CodexPlus},
 		{name: "codex-pro", models: data.CodexPro},
 		{name: "copilot", models: data.Copilot},
-		{name: "kimi", models: data.Kimi},
 		{name: "antigravity", models: data.Antigravity},
-		{name: "xai", models: data.XAI},
-		{name: "meta", models: data.Meta},
 		{name: "google-ultra", models: data.GoogleUltra},
 	}
 

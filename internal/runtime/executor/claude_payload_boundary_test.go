@@ -16,8 +16,8 @@ import (
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
 )
 
-func TestClaudeAndKimiPayloadCacheOptionsAreFinal(t *testing.T) {
-	for _, provider := range []string{"claude", "kimi"} {
+func TestClaudePayloadCacheOptionsAreFinal(t *testing.T) {
+	for _, provider := range []string{"claude"} {
 		for _, operation := range []string{"execute", "stream", "count"} {
 			t.Run(provider+"/"+operation, func(t *testing.T) {
 				requests := 0
@@ -45,9 +45,6 @@ func TestClaudeAndKimiPayloadCacheOptionsAreFinal(t *testing.T) {
 					Filter:   []config.PayloadFilterRule{{Models: []config.PayloadModelRule{{Name: "*"}}, Params: []string{"messages.*.content.*.cache_control", "system.*.cache_control", "cache_control"}}},
 				}}
 				var executor cliproxyauth.ProviderExecutor = NewClaudeExecutor(cfg)
-				if provider == "kimi" {
-					executor = NewKimiExecutor(cfg)
-				}
 				auth := &cliproxyauth.Auth{ID: t.Name(), Provider: provider, Attributes: map[string]string{"api_key": "test", "base_url": server.URL}}
 				req := cliproxyexecutor.Request{Model: "claude-sonnet-4-5", Payload: []byte(`{"model":"claude-sonnet-4-5","betas":["obsolete-beta"],"prompt_cache_options":{"mode":"explicit"},"messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}]}`)}
 				opts := cliproxyexecutor.Options{SourceFormat: sdktranslator.FormatClaude}

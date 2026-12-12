@@ -112,7 +112,6 @@ var reviewedInPlaceByteWrites = map[string]reviewedInPlaceByteWrite{
 	"internal/runtime/executor/claude_signing.go":                   {2, "writes CCH digits into bytes.Clone(body); the caller's body is never touched"},
 	"internal/runtime/executor/claude_executor_cloaking.go":         {4, "shifts []string headers to prepend a block, or copies streamed tokens into private scanner/quote scratch buffers; no byte of any payload is rewritten"},
 	"internal/runtime/executor/claude_executor_request.go":          {3, "shifts []string headers to insert a part; no byte of any payload is rewritten"},
-	"internal/runtime/executor/xai_executor_request.go":             {5, "copies streamed tokens into private scanner/quote scratch buffers; no byte of any payload is rewritten"},
 	"internal/runtime/executor/helps/antigravity_agent_envelope.go": {1, "copies a local SHA-256 digest into a local uuid.UUID array"},
 	"internal/runtime/executor/helps/antigravity_payload_order.go":  {2, "compacts the private doc.Bytes() serialization before key ordering, logging, or transport can retain any view"},
 	"internal/runtime/executor/helps/claude_credential_identity.go": {2, "copies a local SHA-256 digest into a local uuid.UUID array, or copies key bytes into a local stack-allocated quote array for json.Unmarshal"},

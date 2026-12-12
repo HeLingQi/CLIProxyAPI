@@ -11,7 +11,6 @@ import (
 
 	"github.com/MoeForge/moego/json"
 	"github.com/gin-gonic/gin"
-	"github.com/router-for-me/CLIProxyAPI/v8/internal/auth/kimi"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/proxyutil"
@@ -409,18 +408,8 @@ func (h *Handler) StartOAuthV8(c *gin.Context) {
 		h.RequestCodexToken(c)
 	case "antigravity":
 		h.requestAntigravityToken(c, true)
-	case "kimi":
-		h.RequestKimiToken(c)
-	case "kimi-ai":
-		h.RequestKimiAIToken(c)
-	case "xai":
-		h.RequestXAIToken(c)
-	case "devin":
-		h.RequestDevinToken(c)
 	case "copilot":
 		h.requestCopilotToken(c)
-	case "meta":
-		h.RequestMetaToken(c)
 	case "google-ultra":
 		h.RequestGoogleUltraToken(c)
 	default:
@@ -435,21 +424,6 @@ func normalizeOAuthProviderWithDomain(provider, reqDomain string) (string, bool)
 	reqDomain = strings.TrimSpace(reqDomain)
 	if reqDomain == "" {
 		return provider, true
-	}
-	if strings.EqualFold(provider, "kimi") {
-		if kimi.IsKimiAIDomain(reqDomain) {
-			return "kimi-ai", true
-		}
-		if kimi.IsKimiComDomain(reqDomain) {
-			return "kimi", true
-		}
-		return "", false
-	}
-	if strings.EqualFold(provider, "kimi-ai") {
-		if kimi.IsKimiAIDomain(reqDomain) {
-			return "kimi-ai", true
-		}
-		return "", false
 	}
 	return provider, true
 }
@@ -479,16 +453,7 @@ func (h *Handler) resolveTargetOAuthProvider(targetAuth *coreauth.Auth) string {
 			}
 		}
 	}
-	rawProvider := strings.TrimSpace(targetAuth.Provider)
-	switch strings.ToLower(rawProvider) {
-	case "kimi", "kimi-ai", "kimi.ai", "kimi.com":
-		if kimi.IsKimiAIAuth(targetAuth) {
-			return "kimi-ai"
-		}
-		return "kimi"
-	default:
-		return rawProvider
-	}
+	return strings.TrimSpace(targetAuth.Provider)
 }
 
 func (h *Handler) oauthTargetAuthMatches(targetAuth *coreauth.Auth, requestedProvider string) bool {

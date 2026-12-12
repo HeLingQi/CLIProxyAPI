@@ -60,15 +60,12 @@ func isCopilotGrokFilteredTool(ref copilotGrokTool) bool {
 	if ref.kind != "function" {
 		return false
 	}
-	if common.IsDevinCodexAppAutomationUpdate(ref.namespace, ref.name) {
-		return true
-	}
 	ns := strings.TrimSuffix(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(ref.namespace)), "mcp__"), "__")
 	name := strings.ToLower(strings.TrimSpace(ref.name))
 	if ns != "" {
 		return ns == "codex_app" && name == "automation_update"
 	}
-	return name == "codex_app__automation_update" || name == "codex_app-automation_update"
+	return name == "codex_app__automation_update" || name == "codex_app-automation_update" || name == "mcp__codex_app__automation_update"
 }
 
 func grokDeclarations(tools ojson.Result, discovered bool) []grokDeclaration {

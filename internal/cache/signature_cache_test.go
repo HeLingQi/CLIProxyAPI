@@ -662,7 +662,6 @@ func TestGetModelGroup_NamespacedParityWithSignatureProvider(t *testing.T) {
 		{model: "claude-router/gpt-5", wantGroup: "gpt", wantProvider: internalsignature.SignatureProviderGPT},
 		{model: "gemini-router/gpt-5.1", wantGroup: "gpt", wantProvider: internalsignature.SignatureProviderGPT},
 		// Non-Claude/Gemini/GPT trailing families keep their own cache key without falling back to the outer prefix.
-		{model: "openai-compatible/muse-spark-1.3", wantGroup: "openai-compatible/muse-spark-1.3", wantProvider: internalsignature.SignatureProviderMeta},
 		{model: "gemini-router/grok-4", wantGroup: "gemini-router/grok-4", wantProvider: internalsignature.SignatureProviderGrok},
 		// Full-string fallback when the trailing segment does not name an explicit family.
 		{model: "anthropic/custom-model", wantGroup: "claude", wantProvider: internalsignature.SignatureProviderClaude},

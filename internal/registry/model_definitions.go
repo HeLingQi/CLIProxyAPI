@@ -39,11 +39,7 @@ type staticModelsJSON struct {
 	CodexTeam   []*ModelInfo `json:"codex-team"`
 	CodexPlus   []*ModelInfo `json:"codex-plus"`
 	CodexPro    []*ModelInfo `json:"codex-pro"`
-	Kimi        []*ModelInfo `json:"kimi"`
 	Antigravity []*ModelInfo `json:"antigravity"`
-	XAI         []*ModelInfo `json:"xai"`
-	Devin       []*ModelInfo `json:"devin"`
-	Meta        []*ModelInfo `json:"meta"`
 	GoogleUltra []*ModelInfo `json:"google-ultra"`
 }
 
@@ -90,11 +86,6 @@ func GetCodexPlusModels() []*ModelInfo {
 // GetCodexProModels returns model definitions for the Codex pro plan tier.
 func GetCodexProModels() []*ModelInfo {
 	return WithCodexBuiltins(cloneModelInfos(getModels().CodexPro))
-}
-
-// GetKimiModels returns the standard Kimi (Moonshot AI) model definitions.
-func GetKimiModels() []*ModelInfo {
-	return cloneModelInfos(getModels().Kimi)
 }
 
 // GetAntigravityModels returns the standard Antigravity model definitions.
@@ -246,11 +237,6 @@ func antigravityStaticModelAdvertisesWebSearch(model *ModelInfo) bool {
 		return *model.NativeCapabilities.WebSearch
 	}
 	return model.SupportsWebSearch
-}
-
-// GetXAIModels returns the standard xAI Grok model definitions.
-func GetXAIModels() []*ModelInfo {
-	return WithXAIBuiltins(cloneModelInfos(getModels().XAI))
 }
 
 // WithCodexBuiltins injects hard-coded Codex-only model definitions that should
@@ -566,12 +552,9 @@ func cloneModelInfos(models []*ModelInfo) []*ModelInfo {
 //   - vertex
 //   - aistudio
 //   - codex
-//   - kimi
 //   - antigravity
-//   - xai
-//   - devin
 //   - copilot
-//   - meta
+//   - google-ultra
 func GetStaticModelDefinitionsByChannel(channel string) []*ModelInfo {
 	return cloneModelInfos(staticModelDefinitionsByChannel(strings.ToLower(strings.TrimSpace(channel))))
 }
@@ -593,18 +576,10 @@ func staticModelDefinitionsByChannel(channel string) []*ModelInfo {
 		return data.AIStudio
 	case "codex":
 		return WithCodexBuiltins(data.CodexPro)
-	case "kimi", "kimi-ai", "kimi.ai", "kimi.com":
-		return data.Kimi
 	case "antigravity":
 		return data.Antigravity
-	case "xai", "x-ai", "grok":
-		return WithXAIBuiltins(data.XAI)
 	case "copilot":
 		return data.Copilot
-	case "devin":
-		return devinModelDefinitions()
-	case "meta", "muse":
-		return data.Meta
 	case "google-ultra":
 		return GetGoogleUltraModels()
 	default:
@@ -644,11 +619,6 @@ func LookupStaticModelInfoByChannel(modelID, channel string) *ModelInfo {
 		}
 	}
 	return nil
-}
-
-// GetMetaModels returns the standard Meta Muse model definitions.
-func GetMetaModels() []*ModelInfo {
-	return cloneModelInfos(getModels().Meta)
 }
 
 // GetGoogleUltraModels returns the Google AI Ultra plan release model definitions.
@@ -779,7 +749,7 @@ func defaultGoogleUltraModels() []*ModelInfo {
 // LookupStaticModelInfo searches all static model definitions for a model by ID.
 // Returns nil if no matching model is found.
 func LookupStaticModelInfo(modelID string) *ModelInfo {
-	return lookupStaticModelInfo(modelID, devinModelDefinitions())
+	return lookupStaticModelInfo(modelID, nil)
 }
 
 func lookupStaticModelInfo(modelID string, additionalCatalog []*ModelInfo) *ModelInfo {
@@ -803,10 +773,7 @@ func lookupStaticModelInfo(modelID string, additionalCatalog []*ModelInfo) *Mode
 		data.Vertex,
 		data.AIStudio,
 		data.CodexPro,
-		data.Kimi,
 		data.Antigravity,
-		data.XAI,
-		data.Meta,
 		data.Copilot,
 		data.GoogleUltra,
 		// Keep the existing lookup order for bare IDs shared with independent catalogs.

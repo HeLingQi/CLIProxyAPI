@@ -504,38 +504,6 @@ func TestConvertCodexResponseToInteractionsStream_ReasoningSignature(t *testing.
 	}
 }
 
-func TestConvertInteractionsRequestToCodex_RestoresThoughtSignature(t *testing.T) {
-	metaSig := testInteractionsMetaSignature()
-	routedSig := metaSig + "." + strings.Repeat("Ab3", 23)[:67]
-	for _, tc := range []struct {
-		name  string
-		model string
-		sig   string
-	}{
-		{"native meta", "muse-spark-1.3", metaSig},
-		{"namespaced router model", "meta/muse-wonder", metaSig},
-		{"routed meta verbatim", "meta/muse-wonder", routedSig},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			payload := []byte(`{"model":"` + tc.model + `","input":[{"type":"thought","signature":"` + tc.sig + `","content":[{"type":"text","text":"thinking"}]}]}`)
-			out, _ := ConvertInteractionsRequestToCodex(tc.model, payload, false)
-			item := ojson.GetBytesNoCopy(out, "input.0")
-			if got := item.Get("type").String(); got != "reasoning" {
-				t.Fatalf("input.0.type = %q, want reasoning. Output: %s", got, string(out))
-			}
-			if got := item.Get("encrypted_content").String(); got != tc.sig {
-				t.Fatalf("encrypted_content = %q, want signature verbatim. Output: %s", got, string(out))
-			}
-			if got := item.Get("summary.0.text").String(); got != "thinking" {
-				t.Fatalf("summary.0.text = %q, want thinking. Output: %s", got, string(out))
-			}
-			if item.Get("content").Exists() {
-				t.Fatalf("replay item must not carry content. Output: %s", string(out))
-			}
-		})
-	}
-}
-
 func TestConvertInteractionsRequestToCodex_ThoughtSignatureTargetMismatch(t *testing.T) {
 	metaSig := testInteractionsMetaSignature()
 	payload := []byte(`{"model":"gpt-5.4","input":[{"type":"thought","signature":"` + metaSig + `","content":[{"type":"text","text":"thinking"}],"id":"step_1"}]}`)
@@ -545,64 +513,6 @@ func TestConvertInteractionsRequestToCodex_ThoughtSignatureTargetMismatch(t *tes
 	out, _ := ConvertInteractionsRequestToCodex("gpt-5.4", payload, false)
 	if got := len(ojson.GetBytesNoCopy(out, "input").Array()); got != 0 {
 		t.Fatalf("input len = %d, want 0 (mismatched thought dropped). Output: %s", got, string(out))
-	}
-}
-
-func TestConvertInteractionsRequestToCodex_DropsEmptyThoughtSteps(t *testing.T) {
-	metaSig := testInteractionsMetaSignature()
-
-	// A rejected signature with no text emits no item at all: a bare
-	// reasoning item carries nothing replayable and is rejected upstream.
-	out, _ := ConvertInteractionsRequestToCodex("gpt-5.4", []byte(`{"input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]},{"type":"thought","signature":"`+metaSig+`"}]}`), false)
-	if got := len(ojson.GetBytesNoCopy(out, "input").Array()); got != 1 {
-		t.Fatalf("input len = %d, want 1 (thought step dropped). Output: %s", got, string(out))
-	}
-
-	// A signatureless, textless thought step emits no item.
-	out, _ = ConvertInteractionsRequestToCodex("muse-spark-1.3", []byte(`{"input":[{"type":"thought"}]}`), false)
-	if got := len(ojson.GetBytesNoCopy(out, "input").Array()); got != 0 {
-		t.Fatalf("input len = %d, want 0. Output: %s", got, string(out))
-	}
-
-	// A duplicate accepted signature with no text emits nothing the second
-	// time either.
-	out, _ = ConvertInteractionsRequestToCodex("muse-spark-1.3", []byte(`{"input":[{"type":"thought","signature":"`+metaSig+`"},{"type":"thought","signature":"`+metaSig+`"}]}`), false)
-	if got := len(ojson.GetBytesNoCopy(out, "input").Array()); got != 1 {
-		t.Fatalf("input len = %d, want 1 (duplicate without text dropped). Output: %s", got, string(out))
-	}
-
-	// A signatureless thought with text is dropped too, and the message/tool
-	// items around it keep their order.
-	out, _ = ConvertInteractionsRequestToCodex("muse-spark-1.3", []byte(`{"input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]},{"type":"thought","content":[{"type":"text","text":"thinking"}]},{"type":"function_call","name":"lookup","call_id":"call_1","arguments":{"q":"x"}}]}`), false)
-	items := ojson.GetBytesNoCopy(out, "input").Array()
-	if len(items) != 2 || items[0].Get("type").String() != "message" || items[1].Get("type").String() != "function_call" {
-		t.Fatalf("input = %s, want [message, function_call] with the thought dropped", items)
-	}
-}
-
-func TestConvertInteractionsRequestToCodex_ThoughtSignatureVariants(t *testing.T) {
-	metaSig := testInteractionsMetaSignature()
-	gptSig := testInteractionsGPTSignature()
-
-	// A cache-prefixed signature normalizes to its native payload.
-	out, _ := ConvertInteractionsRequestToCodex("gpt-5.4", []byte(`{"input":[{"type":"thought","signature":"gpt#`+gptSig+`"}]}`), false)
-	if got := ojson.GetBytesNoCopy(out, "input.0.encrypted_content").String(); got != gptSig {
-		t.Fatalf("prefixed GPT signature should normalize to native payload. Output: %s", string(out))
-	}
-
-	// The snake_case thought_signature spelling is accepted too.
-	out, _ = ConvertInteractionsRequestToCodex("muse-spark-1.3", []byte(`{"input":[{"type":"thought","thought_signature":"`+metaSig+`"}]}`), false)
-	if got := ojson.GetBytesNoCopy(out, "input.0.encrypted_content").String(); got != metaSig {
-		t.Fatalf("thought_signature field should be accepted. Output: %s", string(out))
-	}
-
-	// An identical signature replays once; the duplicate thought is dropped.
-	out, _ = ConvertInteractionsRequestToCodex("muse-spark-1.3", []byte(`{"input":[{"type":"thought","signature":"`+metaSig+`","content":[{"type":"text","text":"one"}]},{"type":"thought","signature":"`+metaSig+`","content":[{"type":"text","text":"two"}]}]}`), false)
-	if got := len(ojson.GetBytesNoCopy(out, "input").Array()); got != 1 {
-		t.Fatalf("input len = %d, want 1 (duplicate dropped). Output: %s", got, string(out))
-	}
-	if got := ojson.GetBytesNoCopy(out, "input.0.encrypted_content").String(); got != metaSig {
-		t.Fatalf("first thought should carry the signature. Output: %s", string(out))
 	}
 }
 

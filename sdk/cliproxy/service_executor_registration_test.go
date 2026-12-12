@@ -140,7 +140,7 @@ func TestRegisterExecutorForAuth_OpenAICompatUsesNamespacedProviderKey(t *testin
 		{
 			name: "native first",
 			auths: []*coreauth.Auth{
-				{ID: "native-kimi", Provider: "kimi"},
+				{ID: "native-claude", Provider: "claude"},
 				openAICompatKimiAuth(),
 			},
 		},
@@ -148,7 +148,7 @@ func TestRegisterExecutorForAuth_OpenAICompatUsesNamespacedProviderKey(t *testin
 			name: "compat first",
 			auths: []*coreauth.Auth{
 				openAICompatKimiAuth(),
-				{ID: "native-kimi", Provider: "kimi"},
+				{ID: "native-claude", Provider: "claude"},
 			},
 		},
 	}
@@ -162,12 +162,12 @@ func TestRegisterExecutorForAuth_OpenAICompatUsesNamespacedProviderKey(t *testin
 
 			service.registerExecutorsForAuths(tt.auths, true)
 
-			nativeExecutor, okNative := service.coreManager.Executor("kimi")
+			nativeExecutor, okNative := service.coreManager.Executor("claude")
 			if !okNative {
-				t.Fatal("expected native kimi executor")
+				t.Fatal("expected native claude executor")
 			}
-			if _, okKimi := nativeExecutor.(*runtimeexecutor.KimiExecutor); !okKimi {
-				t.Fatalf("native executor type = %T, want *executor.KimiExecutor", nativeExecutor)
+			if _, okClaude := nativeExecutor.(*runtimeexecutor.ClaudeExecutor); !okClaude {
+				t.Fatalf("native executor type = %T, want *executor.ClaudeExecutor", nativeExecutor)
 			}
 
 			compatExecutor, okCompat := service.coreManager.Executor("openai-compatible-kimi")

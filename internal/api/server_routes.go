@@ -19,7 +19,6 @@ import (
 	codexlive "github.com/router-for-me/CLIProxyAPI/v8/internal/client/codex/live"
 	codexmodels "github.com/router-for-me/CLIProxyAPI/v8/internal/client/codex/models"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/client/grokbuild"
-	"github.com/router-for-me/CLIProxyAPI/v8/internal/client/musecode"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/home"
@@ -62,8 +61,6 @@ func (s *Server) setupRoutes() {
 	openaiResponsesHandlers := openai.NewOpenAIResponsesAPIHandler(s.handlers)
 	openaiResponsesHandlers.AccessManager = s.accessManager
 	s.codexLiveHandler = codexlive.NewHandler(s.handlers.AuthManager, s.cfg)
-	s.museCodeHandler = musecode.NewHandler(s.handlers.AuthManager, s.cfg)
-	s.museCodeHandler.SetModelListHooks(s.loadMuseCodeHomeModels, s.writeModelListResponse)
 
 	// OpenAI compatible API routes
 	v1 := s.engine.Group("/v1")
@@ -134,16 +131,6 @@ func (s *Server) setupRoutes() {
 		codexDirect.POST("/responses", openaiResponsesHandlers.Responses)
 		codexDirect.POST("/responses/compact", openaiResponsesHandlers.Compact)
 		codexDirect.POST("/alpha/search", s.codexAlphaSearch)
-	}
-
-	// Muse Code CLI direct endpoints (beside /v1)
-	museCode := s.engine.Group("/muse-code")
-	museCode.Use(AuthMiddleware(s.accessManager))
-	{
-		museCode.GET("/models", s.museCodeHandler.HandleModels)
-		museCode.GET("/config", s.museCodeHandler.Handle)
-		museCode.POST("/search", s.museCodeHandler.Handle)
-		museCode.POST("/browser_open", s.museCodeHandler.Handle)
 	}
 
 	// Gemini compatible API routes
@@ -993,67 +980,6 @@ func resolveHomeModelMaxContextLength(entry homeModelEntry, cfg *config.Config) 
 		}
 	}
 	return entry.maxContextLength
-}
-
-func (s *Server) loadMuseCodeHomeModels(c *gin.Context) ([]musecode.ModelInput, bool) {
-	entries, ok := s.loadHomeModelEntries(c)
-	if !ok {
-		return nil, false
-	}
-	cfg := s.getConfig()
-	inputs := make([]musecode.ModelInput, 0, len(entries))
-	for _, entry := range entries {
-		routes := make([]musecode.ModelRoute, 0, len(entry.routes))
-		for _, route := range entry.routes {
-			routeType := route.modelType
-			if routeType == "" && route.provider == "openai-image" {
-				routeType = "openai-image"
-			}
-			routes = append(routes, musecode.ModelRoute{
-				Provider:                  route.provider,
-				MetadataModelID:           route.metadataModelID,
-				Created:                   route.created,
-				OwnedBy:                   route.ownedBy,
-				Type:                      routeType,
-				DisplayName:               route.displayName,
-				Description:               route.description,
-				ContextLength:             route.contextLength,
-				MaxContextLength:          resolveHomeRouteMaxContextLength(entry.id, route.metadataModelID, route.modelName, route.provider, route.maxContextLength, cfg),
-				MaxCompletionTokens:       route.maxCompletionTokens,
-				Thinking:                  route.thinking,
-				ExplicitThinking:          route.hasThinking,
-				SupportedInputModalities:  append([]string(nil), route.supportedInputModalities...),
-				ExplicitInputModalities:   route.hasInputModalities,
-				SupportedOutputModalities: append([]string(nil), route.supportedOutputModalities...),
-				HasOutputModalities:       route.hasOutputModalities,
-			})
-		}
-		modelType := entry.modelType
-		if modelType == "" && len(entry.providers) == 1 && entry.providers[0] == "openai-image" {
-			modelType = "openai-image"
-		}
-		metadataID := entry.metadataModelID
-		if len(routes) > 0 {
-			metadataID = ""
-		}
-		inputs = append(inputs, musecode.ModelInput{
-			ID:                        entry.id,
-			MetadataModelID:           metadataID,
-			Created:                   entry.created,
-			OwnedBy:                   entry.ownedBy,
-			Type:                      modelType,
-			DisplayName:               entry.displayName,
-			Description:               entry.description,
-			ContextLength:             entry.contextLength,
-			MaxContextLength:          resolveHomeModelMaxContextLength(entry, cfg),
-			MaxCompletionTokens:       entry.maxCompletionTokens,
-			Thinking:                  entry.thinking,
-			SupportedInputModalities:  append([]string(nil), entry.supportedInputModalities...),
-			SupportedOutputModalities: append([]string(nil), entry.supportedOutputModalities...),
-			Routes:                    routes,
-		})
-	}
-	return inputs, true
 }
 
 func (s *Server) geminiModelsHandler(geminiHandler *gemini.GeminiAPIHandler) gin.HandlerFunc {

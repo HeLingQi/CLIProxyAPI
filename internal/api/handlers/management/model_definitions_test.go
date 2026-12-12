@@ -168,10 +168,6 @@ func TestRefreshModelDefinitions_UpdatesCatalogAndReportsChangedProviders(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseDevin, err := os.ReadFile(filepath.Join(modelsDir, "devin_models.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	var rawCatalog map[string]json.RawMessage
 	if err := json.Unmarshal(baseModels, &rawCatalog); err != nil {
@@ -207,17 +203,11 @@ func TestRefreshModelDefinitions_UpdatesCatalogAndReportsChangedProviders(t *tes
 	}))
 	t.Cleanup(codexSrv.Close)
 
-	devinSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(baseDevin)
-	}))
-	t.Cleanup(devinSrv.Close)
-
 	cfg := &config.Config{
 		AuthDir: t.TempDir(),
 		Models: config.ModelCatalogs{
 			Catalog:      generalSrv.URL,
 			CodexCatalog: codexSrv.URL,
-			DevinCatalog: devinSrv.URL,
 		},
 	}
 	h := NewHandlerWithoutConfigFilePath(cfg, nil)
@@ -241,13 +231,12 @@ func TestRefreshModelDefinitions_UpdatesCatalogAndReportsChangedProviders(t *tes
 		OK               bool     `json:"ok"`
 		Catalog          string   `json:"catalog"`
 		CodexCatalog     string   `json:"codex_catalog"`
-		DevinCatalog     string   `json:"devin_catalog"`
 		ChangedProviders []string `json:"changed_providers"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal response %q: %v", rec.Body.String(), err)
 	}
-	if !resp.OK || resp.Catalog != generalSrv.URL || resp.CodexCatalog != codexSrv.URL || resp.DevinCatalog != devinSrv.URL {
+	if !resp.OK || resp.Catalog != generalSrv.URL || resp.CodexCatalog != codexSrv.URL {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
 	if !slices.Contains(resp.ChangedProviders, "claude") {
@@ -287,10 +276,6 @@ func TestRefreshModelDefinitions_UsesConfiguredProxy(t *testing.T) {
 	if errReadCodex != nil {
 		t.Fatal(errReadCodex)
 	}
-	baseDevin, errReadDevin := os.ReadFile(filepath.Join(modelsDir, "devin_models.json"))
-	if errReadDevin != nil {
-		t.Fatal(errReadDevin)
-	}
 
 	generalSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(baseModels)
@@ -301,11 +286,6 @@ func TestRefreshModelDefinitions_UsesConfiguredProxy(t *testing.T) {
 		_, _ = w.Write(baseCodex)
 	}))
 	t.Cleanup(codexSrv.Close)
-
-	devinSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(baseDevin)
-	}))
-	t.Cleanup(devinSrv.Close)
 
 	var proxiedHits atomic.Int32
 	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -345,7 +325,6 @@ func TestRefreshModelDefinitions_UsesConfiguredProxy(t *testing.T) {
 		Models: config.ModelCatalogs{
 			Catalog:      generalSrv.URL,
 			CodexCatalog: codexSrv.URL,
-			DevinCatalog: devinSrv.URL,
 		},
 	}
 	h := NewHandlerWithoutConfigFilePath(cfg, nil)
@@ -359,8 +338,8 @@ func TestRefreshModelDefinitions_UsesConfiguredProxy(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
-	if proxiedHits.Load() != 3 {
-		t.Fatalf("proxiedHits = %d, want 3 (all three catalogs routed via configured proxy-url)", proxiedHits.Load())
+	if proxiedHits.Load() != 2 {
+		t.Fatalf("proxiedHits = %d, want 2 (both catalogs routed via configured proxy-url)", proxiedHits.Load())
 	}
 }
 
@@ -466,7 +445,7 @@ func TestGetStaticModelDefinitions_OAuthPluginCatalogDecoupledFromRegistry(t *te
 	}
 }
 
-func TestGetStaticModelDefinitions_V8NamespacesCopilotAndDevin(t *testing.T) {
+func TestGetStaticModelDefinitions_V8NamespacesCopilot(t *testing.T) {
 	h := NewHandlerWithoutConfigFilePath(&config.Config{AuthDir: t.TempDir()}, nil)
 
 	invokeV8 := func(channel string, v8 bool) []registry.ModelInfo {
@@ -495,7 +474,7 @@ func TestGetStaticModelDefinitions_V8NamespacesCopilotAndDevin(t *testing.T) {
 		return body.Models
 	}
 
-	for _, channel := range []string{"copilot", "devin"} {
+	for _, channel := range []string{"copilot"} {
 		prefix := channel + "/"
 		v8Models := invokeV8(channel, true)
 		v0Models := invokeV8(channel, false)
@@ -588,10 +567,6 @@ func TestGetStaticModelDefinitions_V8ReturnsAntigravityCandidatesWhenStaticCatal
 	if errCodex != nil {
 		t.Fatal(errCodex)
 	}
-	baseDevin, errDevin := os.ReadFile(filepath.Join(modelsDir, "devin_models.json"))
-	if errDevin != nil {
-		t.Fatal(errDevin)
-	}
 
 	var rawCatalog map[string]json.RawMessage
 	if errUnmarshal := json.Unmarshal(baseModels, &rawCatalog); errUnmarshal != nil {
@@ -613,15 +588,10 @@ func TestGetStaticModelDefinitions_V8ReturnsAntigravityCandidatesWhenStaticCatal
 		_, _ = w.Write(baseCodex)
 	}))
 	t.Cleanup(codexSrv.Close)
-	devinSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write(baseDevin)
-	}))
-	t.Cleanup(devinSrv.Close)
 
 	sources := config.ModelCatalogs{
 		Catalog:      generalSrv.URL,
 		CodexCatalog: codexSrv.URL,
-		DevinCatalog: devinSrv.URL,
 	}
 	t.Cleanup(func() {
 		generalPayload.Store(baseModels)

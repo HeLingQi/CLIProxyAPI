@@ -183,33 +183,17 @@ func (s *Service) registerModelsForAuthWithConfigAndCache(ctx context.Context, c
 		default:
 			models = registry.GetCodexProModels()
 		}
-	case "kimi", "kimi-ai", "kimi.ai", "kimi.com":
-		models = registry.GetKimiModels()
-	case "xai":
-		models = registry.GetXAIModels()
-		if entry := resolveConfigXAIKeyForConfig(cfg, a); entry != nil {
-			if len(entry.Models) > 0 {
-				models = buildXAIConfigModels(entry)
-			}
-			if authKind == "apikey" {
-				excluded = entry.ExcludedModels
-			}
+	case "copilot":
+		catalog := a.ActiveCopilotCatalog(time.Now())
+		for _, route := range catalog.Routes() {
+			setCopilotModelDisplayName(route.Info, route.Info.ID)
+			models = append(models, route.Info)
 		}
-	case "copilot", "devin":
-		if provider == "copilot" {
-			catalog := a.ActiveCopilotCatalog(time.Now())
-			for _, route := range catalog.Routes() {
-				setCopilotModelDisplayName(route.Info, route.Info.ID)
-				models = append(models, route.Info)
+		for _, tier := range copilot.FusionModels {
+			if catalog.HasTier(tier.Tier) {
+				models = append(models, &ModelInfo{ID: strings.TrimPrefix(tier.Model, copilot.ModelPrefix), Object: "model", Type: provider, OwnedBy: provider,
+					DisplayName: tier.Name + " (Copilot)", SupportedInputModalities: []string{"TEXT", "IMAGE"}})
 			}
-			for _, tier := range copilot.FusionModels {
-				if catalog.HasTier(tier.Tier) {
-					models = append(models, &ModelInfo{ID: strings.TrimPrefix(tier.Model, copilot.ModelPrefix), Object: "model", Type: provider, OwnedBy: provider,
-						DisplayName: tier.Name + " (Copilot)", SupportedInputModalities: []string{"TEXT", "IMAGE"}})
-				}
-			}
-		} else {
-			models = registry.GetDevinModels()
 		}
 		for _, model := range models {
 			if model != nil {
@@ -218,16 +202,6 @@ func (s *Service) registerModelsForAuthWithConfigAndCache(ctx context.Context, c
 		}
 	case constant.GoogleUltra:
 		models = registry.GetGoogleUltraModels()
-	case "meta":
-		models = registry.GetMetaModels()
-		if entry := resolveConfigMetaKeyForConfig(cfg, a); entry != nil {
-			if len(entry.Models) > 0 {
-				models = buildMetaConfigModels(entry)
-			}
-			if authKind == "apikey" {
-				excluded = entry.ExcludedModels
-			}
-		}
 	default:
 		// Handle OpenAI-compatibility providers by name using config
 		if cfg != nil {

@@ -155,11 +155,11 @@ func TestPluginStaticModelAvailabilityFollowsCredentials(t *testing.T) {
 }
 
 func TestRegisterModelsForAuth_PluginStaticExclusionsDoNotMatchNativeAliases(t *testing.T) {
-	const provider = "kimi"
+	const provider = "claude"
 	const nativeAlias = "native-alias"
-	catalog := registry.GetKimiModels()
+	catalog := registry.GetClaudeModels()
 	if len(catalog) == 0 {
-		t.Fatal("kimi catalog is empty")
+		t.Fatal("claude catalog is empty")
 	}
 	cfg := &config.Config{
 		OAuthExcludedModels: map[string][]string{provider: {pluginStaticGlobalModel, nativeAlias}},

@@ -11,7 +11,6 @@ import (
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/misc"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
-	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	sdkAuth "github.com/router-for-me/CLIProxyAPI/v8/sdk/auth"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/config"
 )
@@ -31,12 +30,6 @@ func TestServiceStartModelCatalogUpdatersStartsAntigravityVersionUpdaterWithProx
 		_, _ = w.Write([]byte("version: " + version + "\npath: Antigravity-arm64-mac.zip\n"))
 	}))
 	defer manifestServer.Close()
-
-	xaiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"version":"1.0.46"}`))
-	}))
-	defer xaiServer.Close()
 
 	var manifestProxied atomic.Bool
 	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -72,8 +65,6 @@ func TestServiceStartModelCatalogUpdatersStartsAntigravityVersionUpdaterWithProx
 
 	restoreManifestURL := misc.OverrideAntigravityHubManifestURLForTest(manifestServer.URL)
 	defer restoreManifestURL()
-	restoreXAIURL := helps.OverrideXAINPMRegistryURLForTest(xaiServer.URL)
-	defer restoreXAIURL()
 
 	notified := make(chan struct{}, 4)
 	restoreHook := misc.SetAntigravityVersionRefreshedHookForTest(notified)

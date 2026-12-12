@@ -56,7 +56,6 @@ func TestCopilotHomeExecutionWithoutLocalModel(t *testing.T) {
 	original := registry.CatalogSources{
 		Catalog:      filepath.Join(modelDir, "models.json"),
 		CodexCatalog: filepath.Join(modelDir, "codex_client_models.json"),
-		DevinCatalog: filepath.Join(modelDir, "devin_models.json"),
 	}
 	raw, err := os.ReadFile(original.Catalog)
 	if err != nil {

@@ -40,7 +40,6 @@ func (h *Handler) RefreshModelDefinitions(c *gin.Context) {
 			"error":             errRefresh.Error(),
 			"catalog":           result.Catalog,
 			"codex_catalog":     result.CodexCatalog,
-			"devin_catalog":     result.DevinCatalog,
 			"sources":           result.Sources,
 			"catalogs":          result.Catalogs,
 			"changed_providers": result.ChangedProviders,
@@ -53,7 +52,6 @@ func (h *Handler) RefreshModelDefinitions(c *gin.Context) {
 		"status":            "ok",
 		"catalog":           result.Catalog,
 		"codex_catalog":     result.CodexCatalog,
-		"devin_catalog":     result.DevinCatalog,
 		"sources":           result.Sources,
 		"catalogs":          result.Catalogs,
 		"changed_providers": result.ChangedProviders,
@@ -87,7 +85,7 @@ func (h *Handler) GetStaticModelDefinitions(c *gin.Context) {
 			models = sortedAvailableModelsByProvider(channel)
 		}
 	}
-	if (fromStatic || fromPluginStatic) && isV8 && (normalizedChannel == "copilot" || normalizedChannel == "devin") {
+	if (fromStatic || fromPluginStatic) && isV8 && normalizedChannel == "copilot" {
 		// Expose the same IDs used for OAuth rules before aliases and credential prefixes.
 		prefix := normalizedChannel + "/"
 		for _, model := range models {
