@@ -135,7 +135,7 @@ impl Record<'_> {
 }
 
 // Go encodes time.Time as RFC3339Nano without trailing fractional zeros.
-fn go_time(nanos: i64) -> Result<String> {
+pub(crate) fn go_time(nanos: i64) -> Result<String> {
     let t = DateTime::<Utc>::from_timestamp_nanos(nanos);
     ensure!((0..=9999).contains(&t.year()), "event time out of range");
     let mut s = t.format("%Y-%m-%dT%H:%M:%S").to_string();

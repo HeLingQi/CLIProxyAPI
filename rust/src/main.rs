@@ -1,5 +1,8 @@
+mod config;
 mod import;
+mod proxy;
 mod store;
+mod usage;
 
 use anyhow::{Context, Result, bail, ensure};
 use axum::{
@@ -7,19 +10,18 @@ use axum::{
     extract::{ConnectInfo, Query, Request, State},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
 use hyper::{StatusCode, header};
 use include_dir::{Dir, include_dir};
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use serde_yaml_ng::{Mapping, Value as Yaml};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -44,91 +46,6 @@ struct App {
     remote: bool,
     work: Arc<Semaphore>,
     fails: Mutex<HashMap<IpAddr, Fail>>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "kebab-case")]
-struct Management {
-    secret_key: String,
-    allow_remote: bool,
-    disable_control_panel: bool,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Tls {
-    enable: bool,
-    cert: String,
-    key: String,
-}
-
-#[derive(Deserialize)]
-struct Config {
-    host: String,
-    port: u16,
-    management: Management,
-    tls: Tls,
-}
-
-fn config(path: &Path) -> Result<Config> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
-    let yaml: Yaml = serde_yaml_ng::from_str(&text).map_err(|_| anyhow::anyhow!("invalid YAML"))?;
-    ensure!(yaml.is_mapping(), "expected YAML mapping");
-    if let Some(version) = yaml.get("config-version") {
-        ensure!(version.as_u64() == Some(8), "unsupported config-version");
-    }
-    // A present v8 field wins over its legacy spelling, as in Go.
-    let mut flat = Mapping::new();
-    for (key, default) in [
-        ("host", Yaml::String(String::new())),
-        ("port", Yaml::Number(8317.into())),
-        ("tls", Yaml::Mapping(Mapping::new())),
-    ] {
-        let value = yaml["server"]
-            .get(key)
-            .or_else(|| yaml.get(key))
-            .cloned()
-            .unwrap_or(default);
-        flat.insert(key.into(), value);
-    }
-    let mut management = Mapping::new();
-    for name in ["remote-management", "management"] {
-        if let Some(v) = yaml.get(name) {
-            management.extend(
-                v.as_mapping()
-                    .context("invalid management section")?
-                    .clone(),
-            );
-        }
-    }
-    flat.insert("management".into(), Yaml::Mapping(management));
-    for proxies in [&yaml["server"]["trusted-proxies"], &yaml["trusted-proxies"]] {
-        ensure!(
-            proxies.as_sequence().is_none_or(Vec::is_empty),
-            "trusted proxies are not supported yet"
-        );
-    }
-    for kv in [
-        &yaml["server"]["kv-store"]["disabled"],
-        &yaml["kv-store"]["disabled"],
-    ] {
-        ensure!(
-            kv.as_bool() != Some(true),
-            "disabled storage is not supported"
-        );
-    }
-    let c: Config = serde_yaml_ng::from_value(Yaml::Mapping(flat))
-        .map_err(|_| anyhow::anyhow!("invalid server or management settings"))?;
-    ensure!(c.port > 0, "invalid port");
-    if c.management.secret_key.starts_with("$2") {
-        let parts = c
-            .management
-            .secret_key
-            .parse::<bcrypt::HashParts>()
-            .map_err(|_| anyhow::anyhow!("invalid bcrypt hash"))?;
-        ensure!(parts.get_cost() <= 16, "bcrypt cost exceeds 16");
-    }
-    Ok(c)
 }
 
 fn deny(code: StatusCode, message: impl Into<String>) -> Response {
@@ -342,7 +259,7 @@ async fn main() -> Result<()> {
             _ => bail!("usage: cliproxy [--config config.yaml] [--import-bbolt kv.db]"),
         }
     }
-    let cfg = config(&path)?;
+    let mut cfg = config::load(&path)?;
     let db_path = path.with_extension("sqlite3");
     ensure!(path != db_path, "config path must not end with .sqlite3");
     #[cfg(unix)]
@@ -360,15 +277,21 @@ async fn main() -> Result<()> {
         println!("Imported {} records", import::snapshot(&mut db, &file)?);
         return Ok(());
     }
+    let catalog = usage::Catalog::load(&store::pricing(&db)?);
     drop(db);
+    let recorder = usage::Recorder::start(&db_path, catalog)?;
+    let management = std::mem::take(&mut cfg.management);
+    let tls = std::mem::take(&mut cfg.tls);
+    let (cfg_host, cfg_port) = (std::mem::take(&mut cfg.host), cfg.port);
+    let proxy = Arc::new(proxy::Proxy::new(cfg, recorder)?);
 
     let env_secret = std::env::var("MANAGEMENT_PASSWORD").unwrap_or_default();
-    let enabled = !(cfg.management.secret_key.is_empty() && env_secret.is_empty());
+    let enabled = !(management.secret_key.is_empty() && env_secret.is_empty());
     let state = Arc::new(App {
         path: db_path,
-        secret: cfg.management.secret_key,
+        secret: management.secret_key,
         env_secret,
-        remote: cfg.management.allow_remote,
+        remote: management.allow_remote,
         work: Arc::new(Semaphore::new(8)),
         fails: Mutex::default(),
     });
@@ -385,23 +308,29 @@ async fn main() -> Result<()> {
             .with_state(state);
         app = app.nest("/v8/management/observability", admin);
     }
-    if !cfg.management.disable_control_panel {
+    let v1 = Router::new()
+        .route("/models", get(proxy::models))
+        .route("/chat/completions", post(proxy::chat))
+        .route("/responses", post(proxy::responses))
+        .route_layer(middleware::from_fn_with_state(proxy.clone(), proxy::auth))
+        .with_state(proxy);
+    app = app.nest("/v1", v1);
+    if !management.disable_control_panel {
         app = app
             .route("/management.html", get(asset))
             .route("/assets/{*rest}", get(asset));
     }
     // Empty host binds every interface like Go; [::] is dual-stack on Linux.
-    let host = match cfg.host.as_str() {
+    let host = match cfg_host.as_str() {
         "" => "::",
         "localhost" => "127.0.0.1",
         s => s,
     };
-    let addr = SocketAddr::new(host.parse().context("invalid server.host")?, cfg.port);
+    let addr = SocketAddr::new(host.parse().context("invalid server.host")?, cfg_port);
     let service = app.into_make_service_with_connect_info::<SocketAddr>();
     eprintln!("listening on {addr}");
-    if cfg.tls.enable {
-        let tls =
-            axum_server::tls_rustls::RustlsConfig::from_pem_file(cfg.tls.cert, cfg.tls.key).await?;
+    if tls.enable {
+        let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(tls.cert, tls.key).await?;
         axum_server::bind_rustls(addr, tls).serve(service).await?;
     } else {
         axum_server::bind(addr).serve(service).await?;

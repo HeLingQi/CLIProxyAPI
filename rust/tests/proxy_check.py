@@ -1,0 +1,168 @@
+"""Proxy integration check against a local fake upstream.
+
+usage: proxy_check.py <binary> <go-kv.db-with-pricing>
+"""
+import json, os, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+binary, kv = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+seen = []  # (path, authorization, body, headers)
+
+USAGE_CHAT = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+USAGE_RESP = {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
+COMPLETED = {"id": "resp_1", "object": "response", "model": "gpt-up", "status": "completed", "output": [], "usage": USAGE_RESP}
+
+
+class Upstream(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def send(self, status, body, ctype="application/json", extra=()):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        for k, v in extra:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        auth = self.headers.get("Authorization", "")
+        seen.append((self.path, auth, body, {k.lower(): v for k, v in self.headers.items()}))
+        if auth == "Bearer bad-key":
+            return self.send(429, {"error": {"message": "slow down"}}, extra=[("Retry-After", "600")])
+        if "trigger400" in json.dumps(body):
+            return self.send(400, {"error": {"message": "context_length_exceeded"}})
+        if self.path == "/v1/chat/completions":
+            if body.get("stream"):
+                chunks = [{"id": "c1", "model": body["model"], "choices": [{"delta": {"content": "hi"}}]},
+                          {"id": "c1", "model": body["model"], "choices": [], "usage": USAGE_CHAT}]
+                sse = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+                return self.send(200, sse.encode(), "text/event-stream")
+            return self.send(200, {"id": "c1", "object": "chat.completion", "model": body["model"],
+                                   "choices": [{"message": {"role": "assistant", "content": "hi"}}], "usage": USAGE_CHAT})
+        if self.path == "/codex/responses":
+            events = [{"type": "response.created", "response": {"id": "resp_1"}},
+                      {"type": "response.output_text.delta", "delta": "hi"},
+                      {"type": "response.completed", "response": COMPLETED}]
+            sse = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+            return self.send(200, sse.encode(), "text/event-stream")
+        self.send(404, {"error": {"message": "no route"}})
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+threading.Thread(target=upstream.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{upstream.server_address[1]}"
+port = free_port()
+
+with tempfile.TemporaryDirectory() as folder:
+    os.chdir(folder)
+    Path("config.yaml").write_text(f"""config-version: 8
+server: {{host: 127.0.0.1, port: {port}}}
+management: {{secret-key: test-only}}
+access: {{api-keys: [client-test-key]}}
+routing: {{strategy: fill-first, retry: {{request-retry: 1, max-retry-interval: 0}}}}
+api-keys:
+  openai-compatibility:
+    - name: OpenAI
+      base-url: {base}/v1
+      keys: [{{api-key: bad-key}}, {{api-key: good-key}}]
+      models: [{{name: fixture-up, alias: fixture}}]
+  codex:
+    - base-url: {base}/codex
+      keys: [{{api-key: codex-key}}]
+      models: [{{name: gpt-up, alias: gpt-test}}]
+""")
+    subprocess.run([binary, "--import-bbolt", kv], check=True, stdout=subprocess.DEVNULL)
+    server = subprocess.Popen([binary])
+
+    def call(path, body=None, key="client-test-key", raw=False):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method="POST" if body is not None else "GET",
+                                     data=None if body is None else json.dumps(body).encode(),
+                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                data = r.read()
+                return r.status, data if raw else json.loads(data)
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    try:
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.05)
+
+        assert call("/v1/models", key="")[0] == 401
+        assert call("/v1/models", key="wrong")[0] == 401
+        ids = {m["id"] for m in call("/v1/models")[1]["data"]}
+        assert {"fixture", "gpt-test"} <= ids, ids
+
+        # Failover: the first key answers 429, the second serves; upstream sees the mapped model.
+        status, body = call("/v1/chat/completions", {"model": "fixture", "messages": []})
+        assert status == 200 and body["usage"] == USAGE_CHAT, body
+        assert [s[1] for s in seen] == ["Bearer bad-key", "Bearer good-key"], seen
+        assert seen[-1][2]["model"] == "fixture-up"
+
+        # The 429 key is now cooling (Retry-After 600), so only the good key is used.
+        seen.clear()
+        assert call("/v1/chat/completions", {"model": "fixture", "messages": []})[0] == 200
+        assert [s[1] for s in seen] == ["Bearer good-key"], seen
+
+        # Streaming passthrough asks the upstream to include usage.
+        seen.clear()
+        status, raw = call("/v1/chat/completions", {"model": "fixture", "stream": True, "messages": []}, raw=True)
+        assert status == 200 and raw.endswith(b"data: [DONE]\n\n"), raw
+        assert seen[0][2]["stream_options"] == {"include_usage": True}
+
+        # Request faults return at once: no failover, no cooldown.
+        seen.clear()
+        status, body = call("/v1/chat/completions", {"model": "fixture", "messages": [{"content": "trigger400"}]})
+        assert status == 400 and body["error"]["message"] == "context_length_exceeded" and len(seen) == 1
+
+        # Codex: thinking suffix maps to reasoning.effort, cloaked headers, non-stream aggregation.
+        seen.clear()
+        status, body = call("/v1/responses", {"model": "gpt-test(high)", "input": "hi"})
+        assert status == 200 and body == COMPLETED, body
+        path, auth, sent, headers = seen[0]
+        assert path == "/codex/responses" and auth == "Bearer codex-key"
+        assert sent["stream"] is True and sent["reasoning"] == {"effort": "high"} and sent["model"] == "gpt-up"
+        assert headers.get("originator") == "codex-tui" and headers["user-agent"].startswith("codex-tui/")
+        status, raw = call("/v1/responses", {"model": "gpt-test", "input": "hi", "stream": True}, raw=True)
+        assert status == 200 and b"response.completed" in raw
+
+        assert call("/v1/chat/completions", {"model": "gpt-test"})[0] == 404  # Codex model is not on the chat endpoint
+        assert call("/v1/chat/completions", {"model": "missing"})[0] == 404
+
+        # Usage lands in SQLite and is priced like Go: alias "fixture" → 10×1.234567 + 5×5 = 37 micro-USD.
+        time.sleep(0.5)
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/v8/management/observability/usage/events?limit=10",
+                                     headers={"Authorization": "Bearer test-only"})
+        items = json.loads(urllib.request.urlopen(req).read())["items"]
+        fresh = [e for e in items if e.get("auth_type") == "apikey"]
+        assert len(fresh) == 6, [(e["model"], e["failed"]) for e in fresh]
+        ok_chat = [e for e in fresh if e.get("alias") == "fixture" and not e["failed"]]
+        assert len(ok_chat) == 3 and all(e["effective_cost_usd_micros"] == 37 and e["total_tokens"] == 15 for e in ok_chat), ok_chat
+        assert all(e["api_key_masked"] == "clie...-key" for e in fresh)
+        failed = [e for e in fresh if e["failed"]]
+        assert len(failed) == 1 and failed[0]["failure_status_code"] == 400
+        codex = [e for e in fresh if e["provider"] == "codex"]
+        assert len(codex) == 2 and all(e["input_tokens"] == 10 and e["response_model"] == "gpt-up" for e in codex), codex
+        print("proxy: auth, models, failover, cooldown, streaming, codex aggregation, request faults, usage and pricing: OK")
+    finally:
+        server.terminate()
+        server.wait(timeout=5)
+        upstream.shutdown()

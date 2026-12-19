@@ -1,0 +1,836 @@
+use crate::config::{Config, Cred, Kind, Strategy};
+use crate::usage::{Record, Recorder, Tokens};
+use axum::{
+    Json,
+    body::{Body, Bytes},
+    extract::{Request, State},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use futures_util::{Stream, StreamExt, stream::BoxStream};
+use hyper::{HeaderMap, StatusCode, header};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    pin::Pin,
+    sync::{Arc, Mutex},
+    task::{Context, Poll},
+    time::{Duration, Instant},
+};
+use subtle::ConstantTimeEq;
+
+const CODEX_USER_AGENT: &str =
+    "codex-tui/0.154.0 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.154.0)";
+const CODEX_ORIGINATOR: &str = "codex-tui";
+static CODEX_CATALOG: &str =
+    include_str!("../../internal/registry/models/codex_client_models.json");
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Endpoint {
+    Chat,
+    Responses,
+}
+
+struct Cool {
+    until: Instant,
+    level: u32,
+}
+
+pub struct Proxy {
+    cfg: Config,
+    clients: Vec<reqwest::Client>,
+    codex_models: Vec<String>,
+    /// Keyed by (credential, upstream model); "" cools the whole credential.
+    cooling: Mutex<HashMap<(usize, String), Cool>>,
+    turns: Mutex<HashMap<String, u64>>,
+    recorder: Recorder,
+}
+
+#[derive(Clone)]
+pub struct ClientKey(String);
+
+fn error(status: StatusCode, message: &str, kind: &str) -> Response {
+    (
+        status,
+        Json(json!({"error": {"message": message, "type": kind}})),
+    )
+        .into_response()
+}
+
+impl Proxy {
+    pub fn new(cfg: Config, recorder: Recorder) -> anyhow::Result<Proxy> {
+        let mut by_proxy: HashMap<String, reqwest::Client> = HashMap::new();
+        let mut clients = vec![];
+        for c in &cfg.creds {
+            let proxy = if c.proxy_url.is_empty() {
+                cfg.proxy_url.clone()
+            } else {
+                c.proxy_url.clone()
+            };
+            if !by_proxy.contains_key(&proxy) {
+                let mut b = reqwest::Client::builder();
+                b = match proxy.as_str() {
+                    "" => b,
+                    "direct" | "none" => b.no_proxy(),
+                    url => b.proxy(
+                        reqwest::Proxy::all(url)
+                            .map_err(|_| anyhow::anyhow!("invalid proxy-url"))?,
+                    ),
+                };
+                by_proxy.insert(proxy.clone(), b.build()?);
+            }
+            clients.push(by_proxy[&proxy].clone());
+        }
+        let catalog: Value = serde_json::from_str(CODEX_CATALOG)?;
+        let codex_models = catalog["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["slug"].as_str().map(str::to_owned))
+            .collect();
+        Ok(Proxy {
+            cfg,
+            clients,
+            codex_models,
+            cooling: Mutex::default(),
+            turns: Mutex::default(),
+            recorder,
+        })
+    }
+
+    fn serves(&self, c: &Cred, model: &str) -> Vec<String> {
+        if excluded(&c.excluded, model) {
+            return vec![];
+        }
+        if c.models.is_empty() {
+            return if self.codex_models.iter().any(|m| m == model) {
+                vec![model.to_owned()]
+            } else {
+                vec![]
+            };
+        }
+        c.models
+            .iter()
+            .filter(|(alias, _)| alias == model)
+            .map(|(_, up)| up.clone())
+            .collect()
+    }
+
+    /// Candidate (credential, upstream model) pairs, ordered by the routing strategy.
+    fn candidates(&self, endpoint: Endpoint, requested: &str) -> Vec<(usize, String)> {
+        let kind = if endpoint == Endpoint::Chat {
+            Kind::Compat
+        } else {
+            Kind::Codex
+        };
+        let creds = &self.cfg.creds;
+        let (prefix, model) = match requested.split_once('/') {
+            Some((p, m)) if creds.iter().any(|c| c.prefix == p) => (Some(p), m),
+            _ => (None, requested),
+        };
+        let mut out = vec![];
+        for (i, c) in creds.iter().enumerate() {
+            let prefix_ok = match prefix {
+                Some(p) => c.prefix == p,
+                None => !self.cfg.routing.force_prefix || c.prefix.is_empty() || c.prefix == model,
+            };
+            if c.kind == kind
+                && prefix_ok
+                && (c.weight > 0 || self.cfg.routing.strategy != Strategy::Weighted)
+            {
+                out.extend(self.serves(c, model).into_iter().map(|up| (i, up)));
+            }
+        }
+        if out.len() > 1 && self.cfg.routing.strategy != Strategy::FillFirst {
+            let turn = {
+                let mut turns = self.turns.lock().unwrap();
+                let t = turns.entry(requested.to_owned()).or_insert(0);
+                *t += 1;
+                *t - 1
+            };
+            let start = if self.cfg.routing.strategy == Strategy::Weighted {
+                let total: u64 = out.iter().map(|(i, _)| creds[*i].weight).sum();
+                let mut pick = turn % total.max(1);
+                out.iter()
+                    .position(|(i, _)| {
+                        let w = creds[*i].weight;
+                        if pick < w {
+                            true
+                        } else {
+                            pick -= w;
+                            false
+                        }
+                    })
+                    .unwrap_or(0)
+            } else {
+                (turn % out.len() as u64) as usize
+            };
+            out.rotate_left(start);
+        }
+        out
+    }
+
+    fn cooling_until(&self, cand: &(usize, String), now: Instant) -> Option<Instant> {
+        let cooling = self.cooling.lock().unwrap();
+        [(cand.0, String::new()), cand.clone()]
+            .iter()
+            .filter_map(|k| cooling.get(k).map(|c| c.until))
+            .filter(|u| *u > now)
+            .max()
+    }
+
+    /// Go cooldowns: 401/402/403 30m credential-wide, 404 12h, 429 Retry-After or 1s·2^n up to 30m, transient 60s.
+    fn cool(&self, cand: &(usize, String), status: u16, retry_after: Option<Duration>) {
+        let c = &self.cfg.creds[cand.0];
+        if c.disable_cooling
+            .unwrap_or(self.cfg.routing.disable_cooling)
+        {
+            return;
+        }
+        let mut cooling = self.cooling.lock().unwrap();
+        let now = Instant::now();
+        let (key, wait) = match status {
+            401..=403 => ((cand.0, String::new()), Some(Duration::from_secs(1800))),
+            404 => (
+                cand.clone(),
+                Some(retry_after.unwrap_or(Duration::from_secs(12 * 3600))),
+            ),
+            429 => {
+                let level = cooling
+                    .get(cand)
+                    .filter(|c| c.until > now)
+                    .map_or(0, |c| c.level + 1);
+                let backoff =
+                    Duration::from_secs(1u64 << level.min(11)).min(Duration::from_secs(1800));
+                let until = now + retry_after.unwrap_or(backoff);
+                cooling.insert(cand.clone(), Cool { until, level });
+                return;
+            }
+            _ => (cand.clone(), self.cfg.routing.transient),
+        };
+        if let Some(wait) = wait {
+            cooling.insert(
+                key,
+                Cool {
+                    until: now + wait,
+                    level: 0,
+                },
+            );
+        }
+    }
+
+    pub fn models(&self) -> Value {
+        let mut seen = std::collections::BTreeSet::new();
+        for c in &self.cfg.creds {
+            let names: Vec<String> = if c.models.is_empty() {
+                self.codex_models
+                    .iter()
+                    .filter(|m| !excluded(&c.excluded, m))
+                    .cloned()
+                    .collect()
+            } else {
+                c.models.iter().map(|(alias, _)| alias.clone()).collect()
+            };
+            for n in names {
+                let id = if c.prefix.is_empty() {
+                    n
+                } else {
+                    format!("{}/{n}", c.prefix)
+                };
+                seen.insert((id, c.provider.clone()));
+            }
+        }
+        let data: Vec<_> = seen
+            .into_iter()
+            .map(
+                |(id, owner)| json!({"id": id, "object": "model", "created": 0, "owned_by": owner}),
+            )
+            .collect();
+        json!({"object": "list", "data": data})
+    }
+}
+
+fn excluded(patterns: &[String], model: &str) -> bool {
+    patterns
+        .iter()
+        .any(|p| match (p.strip_prefix('*'), p.strip_suffix('*')) {
+            (Some(rest), _) if rest.ends_with('*') => model.contains(rest.trim_end_matches('*')),
+            (Some(suffix), _) => model.ends_with(suffix),
+            (None, Some(prefix)) => model.starts_with(prefix),
+            (None, None) => p == model,
+        })
+}
+
+/// "model(high)" → ("model", Some("high")); the suffix overrides the body, as in Go.
+fn split_suffix(model: &str) -> (&str, Option<&str>) {
+    match model.strip_suffix(')').and_then(|m| m.rsplit_once('(')) {
+        Some((base, level)) if !base.is_empty() && !level.is_empty() => (base, Some(level)),
+        _ => (model, None),
+    }
+}
+
+fn client_key(req: &Request) -> String {
+    let h = |n: &str| {
+        req.headers()
+            .get(n)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    };
+    h("authorization")
+        .map(|v| {
+            v.split_once(' ')
+                .filter(|(s, _)| s.eq_ignore_ascii_case("bearer"))
+                .map_or(v, |(_, k)| k.trim())
+        })
+        .or_else(|| h("x-api-key"))
+        .or_else(|| h("x-goog-api-key"))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+pub async fn auth(State(p): State<Arc<Proxy>>, mut req: Request, next: Next) -> Response {
+    if p.cfg
+        .access_keys
+        .iter()
+        .any(|k| k.starts_with("your-api-key-"))
+    {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Proxy API endpoints are disabled because api-keys contains template values. Update access.api-keys, then retry.",
+            "invalid_request_error",
+        );
+    }
+    let key = client_key(&req);
+    if key.is_empty() {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Missing API key",
+            "authentication_error",
+        );
+    }
+    let ok = p.cfg.access_keys.iter().fold(false, |ok, k| {
+        ok | bool::from(k.as_bytes().ct_eq(key.as_bytes()))
+    });
+    if !ok {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Invalid API key",
+            "authentication_error",
+        );
+    }
+    req.extensions_mut().insert(ClientKey(key));
+    next.run(req).await
+}
+
+pub async fn models(State(p): State<Arc<Proxy>>) -> Json<Value> {
+    Json(p.models())
+}
+
+pub async fn chat(State(p): State<Arc<Proxy>>, req: Request) -> Response {
+    forward(p, Endpoint::Chat, req).await
+}
+
+pub async fn responses(State(p): State<Arc<Proxy>>, req: Request) -> Response {
+    forward(p, Endpoint::Responses, req).await
+}
+
+struct Attempt {
+    cand: (usize, String),
+    requested: String,
+    client_key: String,
+    started: Instant,
+}
+
+impl Attempt {
+    fn record(
+        &self,
+        p: &Proxy,
+        failed: bool,
+        status: u16,
+        tokens: Tokens,
+        response_model: String,
+        ttft: Option<Instant>,
+    ) {
+        let c = &p.cfg.creds[self.cand.0];
+        let ms = |t: Instant| t.duration_since(self.started).as_millis() as i64;
+        p.recorder.record(Record {
+            at: chrono::Utc::now(),
+            provider: c.provider.clone(),
+            model: self.cand.1.clone(),
+            alias: if self.requested == self.cand.1 {
+                String::new()
+            } else {
+                self.requested.clone()
+            },
+            response_model,
+            api_key: self.client_key.clone(),
+            auth_id: format!("{}:apikey:{}", c.provider, self.cand.0),
+            auth_index: self.cand.0.to_string(),
+            failed,
+            status: i64::from(status),
+            latency_ms: ms(Instant::now()),
+            ttft_ms: ttft.map_or(0, ms),
+            tokens,
+        });
+    }
+}
+
+fn upstream_body(
+    c: &Cred,
+    endpoint: Endpoint,
+    mut body: Value,
+    upstream: &str,
+    effort: Option<&str>,
+) -> Value {
+    body["model"] = json!(upstream);
+    match (endpoint, effort) {
+        (Endpoint::Chat, Some(e)) => body["reasoning_effort"] = json!(e),
+        (Endpoint::Responses, Some(e)) => body["reasoning"]["effort"] = json!(e),
+        _ => {}
+    }
+    if c.kind == Kind::Compat && body["stream"] == true {
+        body["stream_options"]["include_usage"] = json!(true);
+    }
+    if c.kind == Kind::Codex {
+        // Codex upstreams only stream; non-streaming clients get the aggregated response.
+        body["stream"] = json!(true);
+    }
+    body
+}
+
+fn upstream_request(
+    p: &Proxy,
+    cand: &(usize, String),
+    endpoint: Endpoint,
+    client: &HeaderMap,
+    body: &Value,
+) -> reqwest::RequestBuilder {
+    let c = &p.cfg.creds[cand.0];
+    let path = if c.kind == Kind::Compat {
+        "chat/completions"
+    } else {
+        "responses"
+    };
+    let mut r = p.clients[cand.0]
+        .post(format!("{}/{path}", c.base_url))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(
+            header::ACCEPT,
+            if body["stream"] == true {
+                "text/event-stream"
+            } else {
+                "application/json"
+            },
+        );
+    if !c.api_key.is_empty() {
+        r = r.bearer_auth(&c.api_key);
+    }
+    if c.cloak && endpoint == Endpoint::Responses {
+        let originator = client
+            .get("originator")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or(CODEX_ORIGINATOR);
+        r = r
+            .header(header::USER_AGENT, CODEX_USER_AGENT)
+            .header("originator", originator);
+    }
+    for (k, v) in &c.headers {
+        // "$Name" copies the client's header; omitted when the client did not send it.
+        match v.strip_prefix('$') {
+            Some(from) => {
+                if let Some(value) = client.get(from) {
+                    r = r.header(k, value);
+                }
+            }
+            None => r = r.header(k, v),
+        }
+    }
+    r.json(body)
+}
+
+fn retry_after(h: &reqwest::header::HeaderMap) -> Option<Duration> {
+    h.get(header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+        .map(Duration::from_secs)
+}
+
+async fn forward(p: Arc<Proxy>, endpoint: Endpoint, req: Request) -> Response {
+    let client_key = req
+        .extensions()
+        .get::<ClientKey>()
+        .map(|k| k.0.clone())
+        .unwrap_or_default();
+    let headers = req.headers().clone();
+    let limit = if p.cfg.body_limit == 0 {
+        usize::MAX
+    } else {
+        p.cfg.body_limit
+    };
+    let Ok(raw) = axum::body::to_bytes(req.into_body(), limit).await else {
+        return error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "request body too large",
+            "invalid_request_error",
+        );
+    };
+    let Ok(body) = serde_json::from_slice::<Value>(&raw) else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "request body must be a JSON object",
+            "invalid_request_error",
+        );
+    };
+    let Some(requested) = body["model"]
+        .as_str()
+        .map(str::to_owned)
+        .filter(|m| !m.is_empty())
+    else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "model is required",
+            "invalid_request_error",
+        );
+    };
+    let client_stream = body["stream"] == true;
+    let (base, effort) = split_suffix(&requested);
+    let cands = p.candidates(endpoint, base);
+    if cands.is_empty() {
+        return error(
+            StatusCode::NOT_FOUND,
+            &format!("model {requested} is not available on this endpoint"),
+            "invalid_request_error",
+        );
+    }
+    let routing = &p.cfg.routing;
+    let rounds = cands
+        .iter()
+        .map(|(i, _)| p.cfg.creds[*i].retry.unwrap_or(routing.retry))
+        .max()
+        .unwrap_or(0);
+    let mut last: Option<(u16, Bytes)> = None;
+    let mut round = 0;
+    while round <= rounds {
+        let now = Instant::now();
+        let admitted: Vec<_> = cands
+            .iter()
+            .filter(|(i, _)| p.cfg.creds[*i].retry.unwrap_or(routing.retry) >= round)
+            .collect();
+        let mut ready: Vec<_> = admitted
+            .iter()
+            .filter(|c| p.cooling_until(c, now).is_none())
+            .copied()
+            .collect();
+        if routing.max_creds > 0 {
+            ready.truncate(routing.max_creds);
+        }
+        if ready.is_empty() {
+            let soonest = admitted
+                .iter()
+                .filter_map(|c| p.cooling_until(c, now))
+                .min();
+            match soonest {
+                Some(t) if !routing.max_wait.is_zero() && t - now <= routing.max_wait => {
+                    tokio::time::sleep(t - now).await;
+                    continue;
+                }
+                _ => break,
+            }
+        }
+        for cand in ready {
+            let c = &p.cfg.creds[cand.0];
+            let attempt = Attempt {
+                cand: cand.clone(),
+                requested: base.to_owned(),
+                client_key: client_key.clone(),
+                started: Instant::now(),
+            };
+            let up_body = upstream_body(c, endpoint, body.clone(), &cand.1, effort);
+            match upstream_request(&p, cand, endpoint, &headers, &up_body)
+                .send()
+                .await
+            {
+                Err(err) => {
+                    eprintln!("upstream {} request failed: {err}", c.provider);
+                    p.cool(cand, 502, None);
+                    last = Some((502, Bytes::from_static(br#"{"error":{"message":"upstream request failed","type":"upstream_error"}}"#)));
+                }
+                Ok(resp) if resp.status().is_success() => {
+                    return respond(p.clone(), attempt, c.kind, client_stream, resp).await;
+                }
+                Ok(resp) => {
+                    let status = resp.status().as_u16();
+                    let after = retry_after(resp.headers());
+                    let bytes = resp.bytes().await.unwrap_or_default();
+                    // Request faults are the client's: return them without failover or cooldown.
+                    if matches!(status, 400 | 413 | 422) {
+                        attempt.record(&p, true, status, Tokens::default(), String::new(), None);
+                        return passthrough_error(status, bytes);
+                    }
+                    p.cool(cand, status, after);
+                    last = Some((status, bytes));
+                }
+            }
+        }
+        // Only these statuses earn additional rounds (Go routing.retry semantics).
+        if !last
+            .as_ref()
+            .is_some_and(|(s, _)| matches!(s, 403 | 408 | 429 | 500 | 502 | 503 | 504))
+        {
+            break;
+        }
+        round += 1;
+    }
+    let attempt = Attempt {
+        cand: cands[0].clone(),
+        requested: base.to_owned(),
+        client_key,
+        started: Instant::now(),
+    };
+    match last {
+        Some((status, bytes)) => {
+            attempt.record(&p, true, status, Tokens::default(), String::new(), None);
+            passthrough_error(status, bytes)
+        }
+        None => error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "all credentials for this model are cooling down",
+            "rate_limit_error",
+        ),
+    }
+}
+
+fn passthrough_error(status: u16, bytes: Bytes) -> Response {
+    let status = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+    if serde_json::from_slice::<Value>(&bytes).is_ok() {
+        ([(header::CONTENT_TYPE, "application/json")], bytes)
+            .into_response()
+            .map_status(status)
+    } else {
+        let message = String::from_utf8_lossy(&bytes);
+        error(
+            status,
+            if message.trim().is_empty() {
+                "upstream error"
+            } else {
+                message.trim()
+            },
+            "upstream_error",
+        )
+    }
+}
+
+trait MapStatus {
+    fn map_status(self, status: StatusCode) -> Self;
+}
+impl MapStatus for Response {
+    fn map_status(mut self, status: StatusCode) -> Self {
+        *self.status_mut() = status;
+        self
+    }
+}
+
+/// Usage and response model from one JSON payload of either protocol.
+fn scan(v: &Value, tokens: &mut Option<Tokens>, model: &mut String) {
+    let response = if v["response"].is_object() {
+        &v["response"]
+    } else {
+        v
+    };
+    if let Some(t) = Tokens::from_usage(&response["usage"]) {
+        *tokens = Some(t);
+    }
+    if let Some(m) = response["model"].as_str().filter(|m| !m.is_empty()) {
+        *model = m.to_owned();
+    }
+}
+
+async fn respond(
+    p: Arc<Proxy>,
+    attempt: Attempt,
+    kind: Kind,
+    client_stream: bool,
+    resp: reqwest::Response,
+) -> Response {
+    let first = Instant::now();
+    if client_stream {
+        let tap = Tap {
+            inner: resp.bytes_stream().boxed(),
+            line: vec![],
+            tokens: None,
+            model: String::new(),
+            first: None,
+        };
+        let body = Body::from_stream(Recording {
+            tap,
+            ctx: Some((p, attempt)),
+        });
+        return (
+            [
+                (header::CONTENT_TYPE, "text/event-stream"),
+                (header::CACHE_CONTROL, "no-cache"),
+            ],
+            body,
+        )
+            .into_response();
+    }
+    let bytes = match resp.bytes().await {
+        Ok(b) => b,
+        Err(_) => {
+            attempt.record(&p, true, 502, Tokens::default(), String::new(), Some(first));
+            return error(
+                StatusCode::BAD_GATEWAY,
+                "upstream response interrupted",
+                "upstream_error",
+            );
+        }
+    };
+    let (mut tokens, mut model) = (None, String::new());
+    let out = if kind == Kind::Codex {
+        // Aggregate the Codex stream: the terminal response object is the non-streaming body.
+        let mut terminal = None;
+        for line in bytes.split(|b| *b == b'\n') {
+            let Some(data) = line.strip_prefix(b"data:") else {
+                continue;
+            };
+            let Ok(v) = serde_json::from_slice::<Value>(data.trim_ascii()) else {
+                continue;
+            };
+            scan(&v, &mut tokens, &mut model);
+            if matches!(
+                v["type"].as_str(),
+                Some("response.completed" | "response.incomplete" | "response.failed")
+            ) {
+                terminal = Some(v);
+            }
+        }
+        match terminal {
+            Some(v) if v["type"] != "response.failed" => Bytes::from(v["response"].to_string()),
+            other => {
+                attempt.record(
+                    &p,
+                    true,
+                    502,
+                    tokens.unwrap_or_default(),
+                    model,
+                    Some(first),
+                );
+                let message = other
+                    .as_ref()
+                    .and_then(|v| v.pointer("/response/error/message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("upstream stream ended without a response");
+                return error(StatusCode::BAD_GATEWAY, message, "upstream_error");
+            }
+        }
+    } else {
+        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+            scan(&v, &mut tokens, &mut model);
+        }
+        bytes
+    };
+    attempt.record(
+        &p,
+        false,
+        200,
+        tokens.unwrap_or_default(),
+        model,
+        Some(first),
+    );
+    ([(header::CONTENT_TYPE, "application/json")], out).into_response()
+}
+
+/// Forwards SSE bytes unchanged while reading usage from complete `data:` lines.
+struct Tap {
+    inner: BoxStream<'static, reqwest::Result<Bytes>>,
+    line: Vec<u8>,
+    tokens: Option<Tokens>,
+    model: String,
+    first: Option<Instant>,
+}
+
+impl Tap {
+    fn feed(&mut self, chunk: &[u8]) {
+        for part in chunk.split_inclusive(|b| *b == b'\n') {
+            self.line.extend_from_slice(part);
+            if self.line.ends_with(b"\n") {
+                if let Some(data) = self.line.strip_prefix(b"data:")
+                    && let Ok(v) = serde_json::from_slice::<Value>(data.trim_ascii())
+                {
+                    scan(&v, &mut self.tokens, &mut self.model);
+                }
+                self.line.clear();
+            }
+        }
+    }
+}
+
+struct Recording {
+    tap: Tap,
+    ctx: Option<(Arc<Proxy>, Attempt)>,
+}
+
+impl Recording {
+    fn finish(&mut self, failed: bool) {
+        if let Some((p, attempt)) = self.ctx.take() {
+            let t = &mut self.tap;
+            attempt.record(
+                &p,
+                failed,
+                if failed { 502 } else { 200 },
+                t.tokens.unwrap_or_default(),
+                std::mem::take(&mut t.model),
+                t.first,
+            );
+        }
+    }
+}
+
+impl Stream for Recording {
+    type Item = reqwest::Result<Bytes>;
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let polled = self.tap.inner.poll_next_unpin(cx);
+        match &polled {
+            Poll::Ready(Some(Ok(chunk))) => {
+                let chunk = chunk.clone();
+                self.tap.first.get_or_insert_with(Instant::now);
+                self.tap.feed(&chunk);
+            }
+            Poll::Ready(Some(Err(_))) => {
+                self.finish(true);
+            }
+            Poll::Ready(None) => {
+                self.finish(false);
+            }
+            Poll::Pending => {}
+        }
+        polled
+    }
+}
+
+impl Drop for Recording {
+    // A client that disconnects mid-stream still produces one record, using whatever usage arrived.
+    fn drop(&mut self) {
+        self.finish(self.tap.tokens.is_none());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_suffix_and_exclusions() {
+        assert_eq!(split_suffix("gpt-5(high)"), ("gpt-5", Some("high")));
+        assert_eq!(split_suffix("gpt-5"), ("gpt-5", None));
+        let p = |s: &str| vec![s.to_owned()];
+        assert!(excluded(&p("gpt-5-*"), "gpt-5-mini"));
+        assert!(excluded(&p("*-mini"), "gpt-5-mini"));
+        assert!(excluded(&p("*codex*"), "gpt-5-codex-low"));
+        assert!(!excluded(&p("gpt-5.1"), "gpt-5.10"));
+    }
+}

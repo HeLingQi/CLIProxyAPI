@@ -1,6 +1,6 @@
 # Rust migration — management milestone
 
-Baseline: Go d82639bcf. Keep Go as the reference until protocol parity. This milestone is an offline migration and read-only management service, not a proxy replacement.
+Baseline: Go d82639bcf. Keep Go as the reference until protocol parity. Milestones: (1) offline migration and read-only management; (2) proxy core for openai-compatibility and Codex API-key upstreams: same-protocol Chat/Responses forwarding (stream and non-stream), routing strategies, retry rounds, Go cooldowns, usage and base-price cost recording.
 
 1. Import a trusted, consistent, offline copy of Go's local bbolt `cpa_kv` bucket. Preserve UTC daily and per-key counters, events and price revisions without recomputing bills. Reject invalid input and nonempty destinations. Never copy credentials, leases or unrelated KV entries.
 2. Serve authenticated v8 usage summary, events and pricing reads and an embedded Vue dashboard. Support v8 and legacy listener and management keys. Do not silently enable external management. Do not modify the source YAML or bbolt file.
