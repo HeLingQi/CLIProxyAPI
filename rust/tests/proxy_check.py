@@ -44,6 +44,8 @@ class Upstream(BaseHTTPRequestHandler):
         seen.append((self.path, auth, body, {k.lower(): v for k, v in self.headers.items()}))
         if auth == "Bearer bad-key":
             return self.send(429, {"error": {"message": "slow down"}}, extra=[("Retry-After", "600")])
+        if "ctx_overflow" in json.dumps(body):
+            return self.send(400, {"error": {"message": "context_length_exceeded"}}) if auth == "Bearer good-key" else self.send(200, {"id": "c1", "object": "chat.completion", "model": body["model"], "choices": [], "usage": USAGE_CHAT})
         if "trigger400" in json.dumps(body):
             return self.send(400, {"error": {"message": "context_length_exceeded"}})
         if "slow" in json.dumps(body):
@@ -92,6 +94,7 @@ api-keys:
       base-url: {base}/v1
       keys: [{{api-key: bad-key}}, {{api-key: good-key}}]
       models: [{{name: fixture-up, alias: fixture}}]
+      request-scoped-errors: [{{status: 400, match-regexr: ['^\\{{.*context_length'], action: continue}}]
   codex:
     - base-url: {base}/codex
       keys: [{{api-key: codex-key}}]
@@ -276,13 +279,21 @@ api-keys:
         assert wait_for(lambda: "Bearer good-key-2" in keys_for(2, None)), "reload with round-robin did not happen"
         assert len(set(keys_for(4, "s1"))) == 1
         assert set(keys_for(4, None)) == {"Bearer good-key", "Bearer good-key-2"}
+        # request-scoped-errors "continue": good-key's matching 400 fails over to good-key-2 instead of returning.
+        paths = []
+        for i in range(2):
+            seen.clear()
+            status, _ = call("/v1/chat/completions", {"model": "fixture", "messages": [{"role": "user", "content": f"ctx_overflow {i}"}]})
+            assert status == 200, (status, seen)
+            paths.append([s[1] for s in seen])
+        assert ["Bearer good-key", "Bearer good-key-2"] in paths, paths
         status, raw = call("/v1/chat/completions", {"model": "fixture", "messages": [{"role": "user", "content": "slow"}]}, raw=True)
         assert status == 200 and raw.startswith(b"\n") and json.loads(raw)["object"] == "chat.completion", raw[:80]
         cfg.write_text(original)
 
         oauth = [e for e in items if e.get("auth_type") == "oauth"]
         assert len(oauth) == 1 and oauth[0]["auth_id"] == "codex-test.json", oauth
-        print("proxy: session affinity, header passthrough, keepalive, hot reload, oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage, base and expression pricing: OK")
+        print("proxy: request-scoped-errors, session affinity, header passthrough, keepalive, hot reload, oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage, base and expression pricing: OK")
     finally:
         server.terminate()
         server.wait(timeout=5)

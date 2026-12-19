@@ -12,6 +12,7 @@ base64 = "0.22"
 bcrypt = "0.19"
 bytes = "1"
 futures-util = "0.3"
+regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "stream", "socks", "http2", "json"] }
 chrono = "0.4"
 hyper = { version = "1", features = ["server", "http1", "http2"] }

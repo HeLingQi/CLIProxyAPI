@@ -862,6 +862,26 @@ async fn forward_inner(p: Arc<Proxy>, endpoint: Endpoint, req: Request) -> Respo
                     let status = resp.status().as_u16();
                     let after = retry_after(resp.headers());
                     let bytes = resp.bytes().await.unwrap_or_default();
+                    // Configured rules override the default classification.
+                    let text = String::from_utf8_lossy(&bytes);
+                    if let Some(rule) = c.error_rules.iter().find(|r| r.hits(status, &text)) {
+                        if rule.cooldown {
+                            p.cool(cand, status, after);
+                        }
+                        if !rule.next {
+                            attempt.record(
+                                &p,
+                                true,
+                                status,
+                                Tokens::default(),
+                                String::new(),
+                                None,
+                            );
+                            return passthrough_error(status, bytes);
+                        }
+                        last = Some((status, bytes));
+                        continue;
+                    }
                     // Request faults are the client's: return them without failover or cooldown.
                     if matches!(status, 400 | 413 | 422) {
                         attempt.record(&p, true, status, Tokens::default(), String::new(), None);

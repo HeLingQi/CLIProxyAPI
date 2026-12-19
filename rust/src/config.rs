@@ -38,6 +38,27 @@ pub enum Strategy {
     FillFirst,
 }
 
+/// Go request-scoped-errors rule; regexes are compiled once, invalid ones skipped as in Go.
+pub struct ErrorRule {
+    pub status: u16,
+    pub matches: Vec<String>,
+    pub regexes: Vec<regex::Regex>,
+    /// Try the next credential instead of returning the error.
+    pub next: bool,
+    pub cooldown: bool,
+}
+
+impl ErrorRule {
+    pub fn hits(&self, status: u16, body: &str) -> bool {
+        self.status == status
+            && (self
+                .matches
+                .iter()
+                .any(|m| !m.is_empty() && body.contains(m.as_str()))
+                || self.regexes.iter().any(|r| r.is_match(body)))
+    }
+}
+
 /// One upstream key with its group settings already inherited.
 pub struct Cred {
     pub provider: String,
@@ -54,6 +75,7 @@ pub struct Cred {
     pub retry: Option<u32>,
     pub disable_cooling: Option<bool>,
     pub cloak: bool,
+    pub error_rules: Vec<ErrorRule>,
     /// File-backed OAuth token; None for configured API keys.
     pub oauth: Option<Arc<crate::oauth::OAuth>>,
 }
@@ -285,6 +307,7 @@ pub fn load(path: &Path) -> Result<Config> {
             retry: None,
             disable_cooling: None,
             cloak: !cloak_off,
+            error_rules: vec![],
             oauth: Some(Arc::new(oauth)),
         });
     }
@@ -425,6 +448,37 @@ pub fn load(path: &Path) -> Result<Config> {
     })
 }
 
+fn error_rules(v: Option<&Yaml>) -> Result<Vec<ErrorRule>> {
+    let mut out = vec![];
+    for r in v.and_then(Yaml::as_sequence).into_iter().flatten() {
+        let (next, cooldown) = match text(r.get("action")).as_str() {
+            "stop" => (false, false),
+            "stop-and-cooldown" => (false, true),
+            "continue" => (true, false),
+            "continue-and-cooldown" => (true, true),
+            other => bail!("request-scoped-errors: unsupported action {other:?}"),
+        };
+        let regexes = strings(r.get("match-regexr"), "match-regexr")?
+            .iter()
+            .filter(|p| !p.is_empty())
+            .filter_map(|p| regex::Regex::new(p).ok())
+            .collect();
+        let status = int(r.get("status"), "status")?.unwrap_or(0);
+        let rule = ErrorRule {
+            status: u16::try_from(status).unwrap_or(0),
+            matches: strings(r.get("match"), "match")?,
+            regexes,
+            next,
+            cooldown,
+        };
+        // Go ignores rules without a status or without any pattern.
+        if rule.status > 0 && (!rule.matches.is_empty() || !rule.regexes.is_empty()) {
+            out.push(rule);
+        }
+    }
+    Ok(out)
+}
+
 fn groups(yaml: &Yaml, kind: Kind, v8: &str, legacy: &str, cloak_off: bool) -> Result<Vec<Cred>> {
     let Some(list) = get(yaml, &[&["api-keys", v8], &[legacy]]) else {
         return Ok(vec![]);
@@ -529,6 +583,7 @@ fn groups(yaml: &Yaml, kind: Kind, v8: &str, legacy: &str, cloak_off: bool) -> R
                 cloak: kind == Kind::Codex
                     && !cloak_off
                     && field("disable-codex-cloaking").and_then(Yaml::as_bool) != Some(true),
+                error_rules: error_rules(field("request-scoped-errors"))?,
                 oauth: None,
             });
         }
