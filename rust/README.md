@@ -1,0 +1,22 @@
+# Rust migration — management milestone
+
+Baseline: Go d82639bcf. Keep Go as the reference until protocol parity. This milestone is an offline migration and read-only management service, not a proxy replacement.
+
+1. Import a trusted, consistent, offline copy of Go's local bbolt `cpa_kv` bucket. Preserve UTC daily and per-key counters, events and price revisions without recomputing bills. Reject invalid input and nonempty destinations. Never copy credentials, leases or unrelated KV entries.
+2. Serve authenticated v8 usage summary, events and pricing reads and an embedded Vue dashboard. Support v8 and legacy listener and management keys. Do not silently enable external management. Do not modify the source YAML or bbolt file.
+3. Compare a Go-generated fixture against SQLite and HTTP results. Test access control, rollback and static release in an empty directory. Do not deploy until parity.
+
+Future gates: configuration writes and pricing expression parity; credential and OAuth migration; provider routing, streaming and WebSockets; remaining management, SDK, plugin and Home compatibility; differential tests and rollback rehearsal.
+
+## Build and run
+
+```sh
+(cd web && npm ci && npm run build)   # Vue panel -> web/dist, embedded at compile time
+cargo test --release --target x86_64-unknown-linux-musl --locked
+cargo build --release --target x86_64-unknown-linux-musl --locked
+./cliproxy --config config.yaml --import-bbolt /path/to/offline-copy/kv.db   # once, into config.sqlite3
+./cliproxy --config config.yaml                                              # serves /management.html
+```
+
+Parity check against Go (from `rust/`: `go run tests/fixture.go kv.db golden.json`), then
+`python3 tests/check.py target/x86_64-unknown-linux-musl/release/cliproxy kv.db golden.json`.
