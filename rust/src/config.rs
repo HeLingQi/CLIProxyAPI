@@ -58,6 +58,21 @@ pub struct Cred {
     pub oauth: Option<Arc<crate::oauth::OAuth>>,
 }
 
+impl Cred {
+    /// Stable across reloads: cooldowns follow the same key or auth file.
+    pub fn identity(&self) -> String {
+        let file = self
+            .oauth
+            .as_ref()
+            .map(|o| o.path.display().to_string())
+            .unwrap_or_default();
+        format!(
+            "{}|{}|{}|{file}",
+            self.provider, self.base_url, self.api_key
+        )
+    }
+}
+
 pub struct Routing {
     pub strategy: Strategy,
     pub force_prefix: bool,
@@ -78,6 +93,7 @@ pub struct Config {
     pub routing: Routing,
     pub proxy_url: String,
     pub body_limit: usize,
+    pub auth_dir: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -333,6 +349,7 @@ pub fn load(path: &Path) -> Result<Config> {
         routing,
         proxy_url: text(get(&yaml, &[&["requests", "proxy-url"], &["proxy-url"]])),
         body_limit,
+        auth_dir,
     })
 }
 

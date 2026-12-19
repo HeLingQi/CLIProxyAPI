@@ -58,11 +58,46 @@ pub struct Proxy {
     /// Keyed by (credential, upstream model); "" cools the whole credential.
     cooling: Mutex<HashMap<(usize, String), Cool>>,
     turns: Mutex<HashMap<String, u64>>,
-    recorder: Recorder,
+    recorder: Arc<Recorder>,
 }
 
 #[derive(Clone)]
 pub struct ClientKey(String);
+
+/// The current proxy; reloads swap it while in-flight requests keep their instance.
+pub struct Live(std::sync::RwLock<Arc<Proxy>>);
+
+impl Live {
+    pub fn new(p: Proxy) -> Live {
+        Live(std::sync::RwLock::new(Arc::new(p)))
+    }
+
+    pub fn get(&self) -> Arc<Proxy> {
+        self.0.read().unwrap().clone()
+    }
+
+    /// Swaps in `next`, keeping cooldowns of credentials that still exist.
+    pub fn replace(&self, next: Proxy) {
+        let old = self.get();
+        {
+            let old_cool = old.cooling.lock().unwrap();
+            let mut new_cool = next.cooling.lock().unwrap();
+            for ((i, model), c) in old_cool.iter() {
+                let id = old.cfg.creds[*i].identity();
+                if let Some(j) = next.cfg.creds.iter().position(|n| n.identity() == id) {
+                    new_cool.insert(
+                        (j, model.clone()),
+                        Cool {
+                            until: c.until,
+                            level: c.level,
+                        },
+                    );
+                }
+            }
+        }
+        *self.0.write().unwrap() = Arc::new(next);
+    }
+}
 
 fn error(status: StatusCode, message: &str, kind: &str) -> Response {
     (
@@ -73,7 +108,7 @@ fn error(status: StatusCode, message: &str, kind: &str) -> Response {
 }
 
 impl Proxy {
-    pub fn new(cfg: Config, recorder: Recorder) -> anyhow::Result<Proxy> {
+    pub fn new(cfg: Config, recorder: Arc<Recorder>) -> anyhow::Result<Proxy> {
         let mut by_proxy: HashMap<String, reqwest::Client> = HashMap::new();
         let mut clients = vec![];
         for c in &cfg.creds {
@@ -239,6 +274,18 @@ impl Proxy {
         }
     }
 
+    pub fn auth_dir(&self) -> &std::path::Path {
+        &self.cfg.auth_dir
+    }
+
+    pub fn auth_rotated_externally(&self) -> bool {
+        self.cfg
+            .creds
+            .iter()
+            .filter_map(|c| c.oauth.as_ref())
+            .any(|o| o.disk_rotated())
+    }
+
     pub fn models(&self) -> Value {
         let mut seen = std::collections::BTreeSet::new();
         for c in &self.cfg.creds {
@@ -309,7 +356,8 @@ fn client_key(req: &Request) -> String {
         .to_owned()
 }
 
-pub async fn auth(State(p): State<Arc<Proxy>>, mut req: Request, next: Next) -> Response {
+pub async fn auth(State(live): State<Arc<Live>>, mut req: Request, next: Next) -> Response {
+    let p = live.get();
     if p.cfg
         .access_keys
         .iter()
@@ -343,16 +391,16 @@ pub async fn auth(State(p): State<Arc<Proxy>>, mut req: Request, next: Next) -> 
     next.run(req).await
 }
 
-pub async fn models(State(p): State<Arc<Proxy>>) -> Json<Value> {
-    Json(p.models())
+pub async fn models(State(live): State<Arc<Live>>) -> Json<Value> {
+    Json(live.get().models())
 }
 
-pub async fn chat(State(p): State<Arc<Proxy>>, req: Request) -> Response {
-    forward(p, Endpoint::Chat, req).await
+pub async fn chat(State(live): State<Arc<Live>>, req: Request) -> Response {
+    forward(live.get(), Endpoint::Chat, req).await
 }
 
-pub async fn responses(State(p): State<Arc<Proxy>>, req: Request) -> Response {
-    forward(p, Endpoint::Responses, req).await
+pub async fn responses(State(live): State<Arc<Live>>, req: Request) -> Response {
+    forward(live.get(), Endpoint::Responses, req).await
 }
 
 struct Attempt {

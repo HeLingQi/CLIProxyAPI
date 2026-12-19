@@ -137,6 +137,14 @@ impl OAuth {
         (t.access.clone(), t.account_id.clone())
     }
 
+    /// True when someone else replaced the file's refresh token (operator re-login); our own writes match memory.
+    pub fn disk_rotated(&self) -> bool {
+        let on_disk = std::fs::read(&self.path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        on_disk.is_none_or(|v| str_field(&v, "refresh_token") != self.token.read().unwrap().refresh)
+    }
+
     pub fn due(&self, now: DateTime<Utc>) -> bool {
         let t = self.token.read().unwrap();
         let backoff = self

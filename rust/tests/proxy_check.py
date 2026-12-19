@@ -222,9 +222,38 @@ api-keys:
         time.sleep(0.5)
         newest = json.loads(urllib.request.urlopen(req).read())["items"][0]
         assert newest["effective_cost_usd_micros"] == 1_000_000 and newest["pricing_revision"] == 2, newest
+        # Hot reload: a new alias appears, the 429 cooldown on bad-key survives, invalid YAML keeps the old config.
+        cfg = Path("config.yaml")
+        original = cfg.read_text()
+        cfg.write_text(original.replace("models: [{name: fixture-up, alias: fixture}]", "models: [{name: fixture-up, alias: fixture}, {name: fixture-up, alias: fixture2}]"))
+        def wait_for(pred):
+            for _ in range(60):
+                if pred():
+                    return True
+                time.sleep(0.1)
+            return False
+        assert wait_for(lambda: "fixture2" in {m["id"] for m in call("/v1/models")[1]["data"]}), "reload did not add fixture2"
+        seen.clear()
+        assert call("/v1/chat/completions", {"model": "fixture2", "messages": []})[0] == 200
+        assert [s[1] for s in seen] == ["Bearer good-key"], seen
+        cfg.write_text("routing: [broken")
+        time.sleep(3)
+        assert "fixture2" in {m["id"] for m in call("/v1/models")[1]["data"]}
+        cfg.write_text(original)
+        assert wait_for(lambda: "fixture2" not in {m["id"] for m in call("/v1/models")[1]["data"]})
+        # An operator replacing an auth file's tokens is picked up without restart.
+        replaced = json.loads(auth_file.read_text())
+        replaced.update(access_token="ext-access", refresh_token="rt-ext")
+        auth_file.write_text(json.dumps(replaced))
+        def uses_ext():
+            seen.clear()
+            call("/v1/responses", {"model": "gpt-5.5", "input": "hi"})
+            return seen and seen[0][1] == "Bearer ext-access"
+        assert wait_for(uses_ext), seen
+
         oauth = [e for e in items if e.get("auth_type") == "oauth"]
         assert len(oauth) == 1 and oauth[0]["auth_id"] == "codex-test.json", oauth
-        print("proxy: oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage, base and expression pricing: OK")
+        print("proxy: hot reload, oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage, base and expression pricing: OK")
     finally:
         server.terminate()
         server.wait(timeout=5)

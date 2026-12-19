@@ -44,9 +44,9 @@ struct Fail {
 
 struct App {
     path: PathBuf,
-    secret: String,
+    secret: std::sync::RwLock<String>,
     env_secret: String,
-    remote: bool,
+    remote: std::sync::atomic::AtomicBool,
     work: Arc<Semaphore>,
     fails: Mutex<HashMap<IpAddr, Fail>>,
     catalog: usage::SharedCatalog,
@@ -95,7 +95,12 @@ async fn auth(
             None => {}
         }
     }
-    if !app.remote && !ip.is_loopback() {
+    let secret = app.secret.read().unwrap().clone();
+    // Go answers 404 when no management key is configured.
+    if secret.is_empty() && app.env_secret.is_empty() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    if !app.remote.load(std::sync::atomic::Ordering::Relaxed) && !ip.is_loopback() {
         return deny(StatusCode::FORBIDDEN, "remote management disabled");
     }
     let provided = provided_key(req.headers());
@@ -103,11 +108,11 @@ async fn auth(
         false
     } else if !app.env_secret.is_empty() && same(&provided, &app.env_secret) {
         true
-    } else if app.secret.starts_with("$2") {
+    } else if secret.starts_with("$2") {
         let Ok(permit) = app.work.clone().try_acquire_owned() else {
             return deny(StatusCode::TOO_MANY_REQUESTS, "management is busy");
         };
-        let (secret, key) = (app.secret.clone(), provided.clone());
+        let (secret, key) = (secret.clone(), provided.clone());
         spawn_blocking(move || {
             let _permit = permit;
             bcrypt::verify(key, &secret).unwrap_or(false)
@@ -115,7 +120,7 @@ async fn auth(
         .await
         .unwrap_or(false)
     } else {
-        !app.secret.is_empty() && same(&provided, &app.secret)
+        !secret.is_empty() && same(&provided, &secret)
     };
     {
         let mut fails = app.fails.lock().unwrap();
@@ -359,6 +364,58 @@ async fn delete_pricing(
     .await
 }
 
+fn auth_names(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|d| {
+            d.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".json"))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// Reloads the proxy and management settings when the config, the auth file set, or an auth file's token changes.
+/// The listener address and TLS settings still need a restart.
+async fn watch(
+    path: PathBuf,
+    live: Arc<proxy::Live>,
+    app: Arc<App>,
+    recorder: Arc<usage::Recorder>,
+) {
+    let stamp = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let mut seen = (stamp(&path), auth_names(live.get().auth_dir()));
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let now = (stamp(&path), auth_names(live.get().auth_dir()));
+        if now == seen && !live.get().auth_rotated_externally() {
+            continue;
+        }
+        seen = now;
+        let reloaded = config::load(&path).and_then(|mut cfg| {
+            let management = std::mem::take(&mut cfg.management);
+            let next = proxy::Proxy::new(cfg, recorder.clone())?;
+            Ok((management, next))
+        });
+        match reloaded {
+            Ok((management, next)) => {
+                *app.secret.write().unwrap() = management.secret_key;
+                app.remote.store(
+                    management.allow_remote,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+                live.replace(next);
+                eprintln!("configuration reloaded");
+            }
+            Err(err) => eprintln!(
+                "configuration reload failed, keeping the previous configuration: {err:#}"
+            ),
+        }
+    }
+}
+
 async fn asset(uri: hyper::Uri) -> Response {
     let path = match uri.path() {
         "/management.html" => "index.html",
@@ -428,32 +485,32 @@ async fn main() -> Result<()> {
         usage::Catalog::load(&store::pricing(&db)?),
     )));
     drop(db);
-    let recorder = usage::Recorder::start(&db_path, catalog.clone())?;
+    let recorder = Arc::new(usage::Recorder::start(&db_path, catalog.clone())?);
     let management = std::mem::take(&mut cfg.management);
     let tls = std::mem::take(&mut cfg.tls);
     let (cfg_host, cfg_port) = (std::mem::take(&mut cfg.host), cfg.port);
-    let proxy = Arc::new(proxy::Proxy::new(cfg, recorder)?);
-    let refresher = proxy.clone();
+    let live = Arc::new(proxy::Live::new(proxy::Proxy::new(cfg, recorder.clone())?));
+    let refresher = live.clone();
     tokio::spawn(async move {
         loop {
-            refresher.refresh_due().await;
+            refresher.get().refresh_due().await;
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
     });
 
     let env_secret = std::env::var("MANAGEMENT_PASSWORD").unwrap_or_default();
-    let enabled = !(management.secret_key.is_empty() && env_secret.is_empty());
     let state = Arc::new(App {
         path: db_path,
-        secret: management.secret_key,
+        secret: std::sync::RwLock::new(management.secret_key),
         env_secret,
-        remote: management.allow_remote,
+        remote: management.allow_remote.into(),
         work: Arc::new(Semaphore::new(8)),
         fails: Mutex::default(),
         catalog,
     });
     let mut app = Router::new().route("/healthz", get(|| async { Json(json!({"status": "ok"})) }));
-    if enabled {
+    tokio::spawn(watch(path.clone(), live.clone(), state.clone(), recorder));
+    {
         let admin = Router::new()
             .route("/usage/summary", get(summary))
             .route("/usage/events", get(events))
@@ -471,8 +528,8 @@ async fn main() -> Result<()> {
         .route("/models", get(proxy::models))
         .route("/chat/completions", post(proxy::chat))
         .route("/responses", post(proxy::responses))
-        .route_layer(middleware::from_fn_with_state(proxy.clone(), proxy::auth))
-        .with_state(proxy);
+        .route_layer(middleware::from_fn_with_state(live.clone(), proxy::auth))
+        .with_state(live);
     app = app.nest("/v1", v1);
     if !management.disable_control_panel {
         app = app
