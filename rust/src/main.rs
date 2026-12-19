@@ -1,5 +1,6 @@
 mod config;
 mod import;
+mod oauth;
 mod proxy;
 mod store;
 mod translate;
@@ -290,6 +291,13 @@ async fn main() -> Result<()> {
     let tls = std::mem::take(&mut cfg.tls);
     let (cfg_host, cfg_port) = (std::mem::take(&mut cfg.host), cfg.port);
     let proxy = Arc::new(proxy::Proxy::new(cfg, recorder)?);
+    let refresher = proxy.clone();
+    tokio::spawn(async move {
+        loop {
+            refresher.refresh_due().await;
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
+    });
 
     let env_secret = std::env::var("MANAGEMENT_PASSWORD").unwrap_or_default();
     let enabled = !(management.secret_key.is_empty() && env_secret.is_empty());

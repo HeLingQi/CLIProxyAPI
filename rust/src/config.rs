@@ -1,7 +1,11 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_yaml_ng::{Mapping, Value as Yaml};
-use std::{path::Path, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -50,6 +54,8 @@ pub struct Cred {
     pub retry: Option<u32>,
     pub disable_cooling: Option<bool>,
     pub cloak: bool,
+    /// File-backed OAuth token; None for configured API keys.
+    pub oauth: Option<Arc<crate::oauth::OAuth>>,
 }
 
 pub struct Routing {
@@ -205,6 +211,35 @@ pub fn load(path: &Path) -> Result<Config> {
         "codex-api-key",
         cloak_off,
     )?);
+    let dir = Some(text(get(&yaml, &[&["oauth", "auth-dir"], &["auth-dir"]])))
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| "~/.cli-proxy-api".into());
+    let auth_dir = match dir.strip_prefix("~/") {
+        Some(rest) => PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(rest),
+        None => PathBuf::from(dir),
+    };
+    for (oauth, file) in crate::oauth::load_dir(&auth_dir)? {
+        creds.push(Cred {
+            provider: "codex".into(),
+            kind: Kind::Codex,
+            base_url: if file.base_url.is_empty() {
+                "https://chatgpt.com/backend-api/codex".into()
+            } else {
+                file.base_url
+            },
+            api_key: String::new(),
+            headers: vec![],
+            prefix: file.prefix,
+            weight: file.weight,
+            proxy_url: file.proxy_url,
+            models: vec![],
+            excluded: vec![],
+            retry: None,
+            disable_cooling: None,
+            cloak: !cloak_off,
+            oauth: Some(Arc::new(oauth)),
+        });
+    }
 
     let strategy = match text(get(&yaml, &[&["routing", "strategy"]])).as_str() {
         "" | "round-robin" => Strategy::RoundRobin,
@@ -405,6 +440,7 @@ fn groups(yaml: &Yaml, kind: Kind, v8: &str, legacy: &str, cloak_off: bool) -> R
                 cloak: kind == Kind::Codex
                     && !cloak_off
                     && field("disable-codex-cloaking").and_then(Yaml::as_bool) != Some(true),
+                oauth: None,
             });
         }
     }

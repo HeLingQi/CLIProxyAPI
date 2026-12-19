@@ -65,6 +65,7 @@ pub struct Record {
     pub api_key: String,
     pub auth_id: String,
     pub auth_index: String,
+    pub auth_type: &'static str,
     pub failed: bool,
     pub status: i64,
     pub latency_ms: i64,
@@ -309,7 +310,7 @@ fn write_batch(db: &mut Connection, batch: &[Record], catalog: &Catalog) -> Resu
                 e[k] = json!(v);
             }
         }
-        e["auth_type"] = json!("apikey");
+        e["auth_type"] = json!(r.auth_type);
         if r.failed && r.status > 0 {
             e["failure_status_code"] = json!(r.status);
         }
@@ -370,6 +371,7 @@ mod tests {
             api_key: String::new(),
             auth_id: String::new(),
             auth_index: String::new(),
+            auth_type: "apikey",
             failed: false,
             status: 0,
             latency_ms: 0,

@@ -23,6 +23,20 @@ use subtle::ConstantTimeEq;
 const CODEX_USER_AGENT: &str =
     "codex-tui/0.154.0 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.154.0)";
 const CODEX_ORIGINATOR: &str = "codex-tui";
+/// Codex client headers Go copies to the upstream when the client sends them.
+const CODEX_CLIENT_HEADERS: [&str; 11] = [
+    "x-codex-beta-features",
+    "version",
+    "x-codex-turn-metadata",
+    "x-codex-turn-state",
+    "x-client-request-id",
+    "x-codex-window-id",
+    "thread-id",
+    "session-id",
+    "x-openai-internal-codex-responses-lite",
+    "x-codex-exclude",
+    "x-codex-exclude-stream-fields",
+];
 static CODEX_CATALOG: &str =
     include_str!("../../internal/registry/models/codex_client_models.json");
 
@@ -212,6 +226,19 @@ impl Proxy {
         }
     }
 
+    /// Refreshes OAuth tokens that are due; run at startup and then every minute.
+    pub async fn refresh_due(&self) {
+        let now = chrono::Utc::now();
+        for (i, c) in self.cfg.creds.iter().enumerate() {
+            if let Some(o) = c.oauth.as_ref().filter(|o| o.due(now)) {
+                match o.refresh(&self.clients[i]).await {
+                    Ok(()) => eprintln!("refreshed codex token {}", o.name),
+                    Err(err) => eprintln!("codex token refresh failed for {}: {err:#}", o.name),
+                }
+            }
+        }
+    }
+
     pub fn models(&self) -> Value {
         let mut seen = std::collections::BTreeSet::new();
         for c in &self.cfg.creds {
@@ -358,8 +385,12 @@ impl Attempt {
             },
             response_model,
             api_key: self.client_key.clone(),
-            auth_id: format!("{}:apikey:{}", c.provider, self.cand.0),
+            auth_id: c.oauth.as_ref().map_or_else(
+                || format!("{}:apikey:{}", c.provider, self.cand.0),
+                |o| o.name.clone(),
+            ),
             auth_index: self.cand.0.to_string(),
+            auth_type: if c.oauth.is_some() { "oauth" } else { "apikey" },
             failed,
             status: i64::from(status),
             latency_ms: ms(Instant::now()),
@@ -423,17 +454,33 @@ fn upstream_request(
                 "application/json"
             },
         );
-    if !c.api_key.is_empty() {
-        r = r.bearer_auth(&c.api_key);
+    let (token, account) = match &c.oauth {
+        Some(o) => o.credentials(),
+        None => (c.api_key.clone(), String::new()),
+    };
+    if !token.is_empty() {
+        r = r.bearer_auth(token);
     }
-    if c.cloak {
-        let originator = client
-            .get("originator")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or(CODEX_ORIGINATOR);
-        r = r
-            .header(header::USER_AGENT, CODEX_USER_AGENT)
-            .header("originator", originator);
+    if c.kind == Kind::Codex {
+        for name in CODEX_CLIENT_HEADERS {
+            for v in client.get_all(name) {
+                r = r.header(name, v);
+            }
+        }
+        // Go: client values win; cloaking supplies the official UA, and Originator only for OAuth.
+        if let Some(ua) = client.get(header::USER_AGENT) {
+            r = r.header(header::USER_AGENT, ua);
+        } else if c.cloak {
+            r = r.header(header::USER_AGENT, CODEX_USER_AGENT);
+        }
+        if let Some(originator) = client.get("originator") {
+            r = r.header("originator", originator);
+        } else if c.cloak && c.oauth.is_some() {
+            r = r.header("originator", CODEX_ORIGINATOR);
+        }
+        if c.oauth.is_some() && !account.is_empty() {
+            r = r.header("chatgpt-account-id", account);
+        }
     }
     for (k, v) in &c.headers {
         // "$Name" copies the client's header; omitted when the client did not send it.
@@ -579,6 +626,19 @@ async fn forward(p: Arc<Proxy>, endpoint: Endpoint, req: Request) -> Response {
                         return passthrough_error(status, bytes);
                     }
                     p.cool(cand, status, after);
+                    if status == 401
+                        && let Some(o) = c.oauth.clone()
+                    {
+                        let client = p.clients[cand.0].clone();
+                        tokio::spawn(async move {
+                            if let Err(err) = o.refresh(&client).await {
+                                eprintln!(
+                                    "codex token refresh after 401 failed for {}: {err:#}",
+                                    o.name
+                                );
+                            }
+                        });
+                    }
                     last = Some((status, bytes));
                 }
             }

@@ -2,7 +2,7 @@
 
 usage: proxy_check.py <binary> <go-kv.db-with-pricing>
 """
-import json, os, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import base64, json, os, socket, stat, urllib.parse, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -31,7 +31,15 @@ class Upstream(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        raw = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/oauth/token":
+            form = urllib.parse.parse_qs(raw.decode())
+            seen.append((self.path, "", form, {}))
+            if form.get("refresh_token") != ["rt-1"] or form.get("client_id") != ["app_EMoamEEZ73f0CkXaXp7hrann"]:
+                return self.send(400, {"error": "invalid_grant"})
+            claims = base64.urlsafe_b64encode(json.dumps({"email": "a@b.c", "https://api.openai.com/auth": {"chatgpt_account_id": "acct-2"}}).encode()).decode().rstrip("=")
+            return self.send(200, {"access_token": "new-access", "refresh_token": "rt-2", "id_token": f"h.{claims}.s", "expires_in": 864000})
+        body = json.loads(raw)
         auth = self.headers.get("Authorization", "")
         seen.append((self.path, auth, body, {k.lower(): v for k, v in self.headers.items()}))
         if auth == "Bearer bad-key":
@@ -72,6 +80,7 @@ with tempfile.TemporaryDirectory() as folder:
 server: {{host: 127.0.0.1, port: {port}}}
 management: {{secret-key: test-only}}
 access: {{api-keys: [client-test-key]}}
+oauth: {{auth-dir: auths}}
 routing: {{strategy: fill-first, retry: {{request-retry: 1, max-retry-interval: 0}}}}
 api-keys:
   openai-compatibility:
@@ -84,8 +93,13 @@ api-keys:
       keys: [{{api-key: codex-key}}]
       models: [{{name: gpt-up, alias: gpt-test}}]
 """)
+    os.mkdir("auths")
+    auth_file = Path("auths/codex-test.json")
+    soon = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600))
+    auth_file.write_text(json.dumps({"type": "codex", "access_token": "old-access", "refresh_token": "rt-1", "account_id": "acct-1",
+                                     "email": "a@b.c", "expired": soon, "base_url": f"{base}/codex", "extra_field": "keep"}))
     subprocess.run([binary, "--import-bbolt", kv], check=True, stdout=subprocess.DEVNULL)
-    server = subprocess.Popen([binary])
+    server = subprocess.Popen([binary], env={**os.environ, "CLIPROXY_TEST_CODEX_TOKEN_URL": f"{base}/oauth/token"})
 
     def call(path, body=None, key="client-test-key", raw=False):
         req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method="POST" if body is not None else "GET",
@@ -105,6 +119,16 @@ api-keys:
                 break
             except OSError:
                 time.sleep(0.05)
+
+        # OAuth: a token expiring within 96h is refreshed at startup and the rotation is persisted.
+        for _ in range(100):
+            saved = json.loads(auth_file.read_text())
+            if saved["refresh_token"] == "rt-2":
+                break
+            time.sleep(0.05)
+        assert saved["access_token"] == "new-access" and saved["account_id"] == "acct-2" and saved["extra_field"] == "keep", saved
+        assert saved["expired"] > soon and stat.S_IMODE(auth_file.stat().st_mode) == 0o600
+        seen.clear()
 
         assert call("/v1/models", key="")[0] == 401
         assert call("/v1/models", key="wrong")[0] == 401
@@ -140,9 +164,17 @@ api-keys:
         path, auth, sent, headers = seen[0]
         assert path == "/codex/responses" and auth == "Bearer codex-key"
         assert sent["stream"] is True and sent["reasoning"] == {"effort": "high"} and sent["model"] == "gpt-up"
-        assert headers.get("originator") == "codex-tui" and headers["user-agent"].startswith("codex-tui/")
+        # As in Go: the client's UA wins over the official default; API keys get no default Originator or account header.
+        assert "originator" not in headers and "chatgpt-account-id" not in headers and headers["user-agent"].startswith("Python-urllib/")
         status, raw = call("/v1/responses", {"model": "gpt-test", "input": "hi", "stream": True}, raw=True)
         assert status == 200 and b"response.completed" in raw
+
+        # OAuth credential serves catalog models with the refreshed token and account header.
+        seen.clear()
+        status, body = call("/v1/responses", {"model": "gpt-5.5", "input": "hi"})
+        assert status == 200 and body == COMPLETED, body
+        _, auth, _, headers = seen[0]
+        assert auth == "Bearer new-access" and headers["chatgpt-account-id"] == "acct-2" and headers["originator"] == "codex-tui", headers
 
         # Cross-protocol: Chat client → Codex upstream, both modes.
         seen.clear()
@@ -169,7 +201,7 @@ api-keys:
 
         # Usage lands in SQLite and is priced like Go: alias "fixture" → 10×1.234567 + 5×5 = 37 micro-USD.
         time.sleep(0.5)
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/v8/management/observability/usage/events?limit=10",
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/v8/management/observability/usage/events?limit=20",
                                      headers={"Authorization": "Bearer test-only"})
         items = json.loads(urllib.request.urlopen(req).read())["items"]
         fresh = [e for e in items if e.get("auth_type") == "apikey"]
@@ -181,7 +213,9 @@ api-keys:
         assert len(failed) == 1 and failed[0]["failure_status_code"] == 400
         codex = [e for e in fresh if e["provider"] == "codex"]
         assert len(codex) == 4 and all(e["input_tokens"] == 10 and e["response_model"] == "gpt-up" for e in codex), codex
-        print("proxy: auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage and pricing: OK")
+        oauth = [e for e in items if e.get("auth_type") == "oauth"]
+        assert len(oauth) == 1 and oauth[0]["auth_id"] == "codex-test.json", oauth
+        print("proxy: oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage and pricing: OK")
     finally:
         server.terminate()
         server.wait(timeout=5)
