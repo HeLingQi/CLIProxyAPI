@@ -120,6 +120,7 @@ pub struct Config {
     pub auth_dir: PathBuf,
     pub passthrough_headers: bool,
     pub nonstream_keepalive: Duration,
+    pub payload: crate::payload::Payload,
 }
 
 #[derive(Deserialize)]
@@ -139,7 +140,7 @@ fn get<'a>(y: &'a Yaml, paths: &[&[&str]]) -> Option<&'a Yaml> {
     })
 }
 
-fn text(v: Option<&Yaml>) -> String {
+pub(crate) fn text(v: Option<&Yaml>) -> String {
     v.and_then(Yaml::as_str)
         .unwrap_or_default()
         .trim()
@@ -445,6 +446,10 @@ pub fn load(path: &Path) -> Result<Config> {
             .unwrap_or(0)
             .max(0) as u64,
         ),
+        payload: crate::payload::Payload::parse(get(
+            &yaml,
+            &[&["requests", "payload"], &["payload"]],
+        ))?,
     })
 }
 

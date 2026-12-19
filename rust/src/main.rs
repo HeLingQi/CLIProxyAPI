@@ -1,6 +1,7 @@
 mod config;
 mod import;
 mod oauth;
+mod payload;
 mod pricing;
 mod proxy;
 mod store;
@@ -449,6 +450,9 @@ async fn main() -> Result<()> {
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--config") => path = args.next().context("missing config path")?.into(),
+            Some("--payload-oracle") => {
+                return payload::oracle(&PathBuf::from(args.next().context("missing cases path")?));
+            }
             Some("--pricing-oracle") => {
                 return pricing::oracle(&PathBuf::from(args.next().context("missing cases path")?));
             }

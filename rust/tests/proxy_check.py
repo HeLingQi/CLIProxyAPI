@@ -264,6 +264,22 @@ api-keys:
             return seen and seen[0][1] == "Bearer ext-access"
         assert wait_for(uses_ext), seen
 
+        # Payload rules: an override selected by the client alias and a query-path filter reach the upstream.
+        cfg.write_text(original.replace("requests: {passthrough-headers: true}", """requests:
+  passthrough-headers: true
+  payload:
+    override: [{models: [{name: fixture, protocol: openai}], params: {temperature: 0.25}}]
+    filter: [{models: [{name: gpt-up}], params: ['tools.#(type=="web_search")#']}]"""))
+        def overridden():
+            seen.clear()
+            call("/v1/chat/completions", {"model": "fixture", "temperature": 1, "messages": []})
+            return seen and seen[-1][2].get("temperature") == 0.25
+        assert wait_for(overridden), "payload override did not apply"
+        seen.clear()
+        tools = [{"type": "web_search"}, {"type": "function", "name": "f", "parameters": {}}]
+        assert call("/v1/responses", {"model": "gpt-test", "input": "hi", "tools": tools})[0] == 200
+        assert [t["type"] for t in seen[-1][2]["tools"]] == ["function"], seen[-1][2]
+
         # Session affinity (round-robin) and non-stream keepalive after another reload.
         cfg.write_text(original.replace("strategy: fill-first", "strategy: round-robin, session-affinity: true")
                        .replace("keys: [{api-key: bad-key}, {api-key: good-key}]", "keys: [{api-key: good-key}, {api-key: good-key-2}]")
@@ -293,7 +309,7 @@ api-keys:
 
         oauth = [e for e in items if e.get("auth_type") == "oauth"]
         assert len(oauth) == 1 and oauth[0]["auth_id"] == "codex-test.json", oauth
-        print("proxy: request-scoped-errors, session affinity, header passthrough, keepalive, hot reload, oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage, base and expression pricing: OK")
+        print("proxy: payload rules, request-scoped-errors, session affinity, header passthrough, keepalive, hot reload, oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage, base and expression pricing: OK")
     finally:
         server.terminate()
         server.wait(timeout=5)

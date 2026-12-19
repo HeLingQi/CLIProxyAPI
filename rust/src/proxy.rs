@@ -585,12 +585,15 @@ impl Attempt {
 }
 
 fn upstream_body(
-    c: &Cred,
+    p: &Proxy,
+    cand: &(usize, String),
     endpoint: Endpoint,
     client: &Value,
-    upstream: &str,
+    requested: &str,
     effort: Option<&str>,
+    headers: &HeaderMap,
 ) -> Value {
+    let (c, upstream) = (&p.cfg.creds[cand.0], cand.1.as_str());
     let stream = client["stream"] == true;
     let mut body = match (endpoint, c.kind) {
         (Endpoint::Responses, Kind::Compat) => {
@@ -600,6 +603,8 @@ fn upstream_body(
         _ => client.clone(),
     };
     body["model"] = json!(upstream);
+    // Payload rules compare against the translated client body, before the built-in changes below.
+    let original = (!p.cfg.payload.is_empty()).then(|| body.clone());
     match (c.kind, effort) {
         (Kind::Compat, Some(e)) => body["reasoning_effort"] = json!(e),
         (Kind::Codex, Some(e)) => body["reasoning"]["effort"] = json!(e),
@@ -611,6 +616,23 @@ fn upstream_body(
     if c.kind == Kind::Codex {
         // Codex upstreams only stream; non-streaming clients get the aggregated response.
         body["stream"] = json!(true);
+    }
+    // Last semantic step, as in Go: nothing after this may undo a configured value.
+    if let Some(original) = original {
+        let protocol = if c.kind == Kind::Compat {
+            "openai"
+        } else {
+            "codex"
+        };
+        let from = if endpoint == Endpoint::Chat {
+            "openai"
+        } else {
+            "openai-response"
+        };
+        let models = (upstream, requested);
+        p.cfg
+            .payload
+            .apply(&mut body, &original, protocol, from, models, headers);
     }
     body
 }
@@ -829,7 +851,7 @@ async fn forward_inner(p: Arc<Proxy>, endpoint: Endpoint, req: Request) -> Respo
                 client_key: client_key.clone(),
                 started: Instant::now(),
             };
-            let up_body = upstream_body(c, endpoint, &body, &cand.1, effort);
+            let up_body = upstream_body(&p, cand, endpoint, &body, &requested, effort, &headers);
             match upstream_request(&p, cand, &headers, &up_body).send().await {
                 Err(err) => {
                     eprintln!("upstream {} request failed: {err}", c.provider);
