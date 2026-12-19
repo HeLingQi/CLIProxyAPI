@@ -1511,6 +1511,8 @@ func TestManager_RequestScopedErrorStopsCredentialFallbackWithoutSuspendingAuth(
 		{name: "streaming message too big", provider: "codex", stream: true, err: tooLargeErr, wantStatus: http.StatusRequestEntityTooLarge},
 		{name: "non-streaming plain bad request", err: plainBadRequestErr, wantStatus: http.StatusBadRequest},
 		{name: "streaming plain bad request", stream: true, err: plainBadRequestErr, wantStatus: http.StatusBadRequest},
+		{name: "non-streaming method not allowed", provider: "codex", err: &Error{HTTPStatus: http.StatusMethodNotAllowed, Message: "status 405"}, wantStatus: http.StatusMethodNotAllowed},
+		{name: "streaming method not allowed", stream: true, err: &Error{HTTPStatus: http.StatusMethodNotAllowed, Message: "Method Not Allowed"}, wantStatus: http.StatusMethodNotAllowed},
 		{name: "non-streaming conflict", err: conflictErr, wantStatus: http.StatusConflict},
 		{name: "streaming conflict", stream: true, err: conflictErr, wantStatus: http.StatusConflict},
 		{name: "streaming conflict after payload", stream: true, streamAfterPayload: true, err: conflictErr, wantStatus: http.StatusConflict},
