@@ -9,6 +9,7 @@ type Model = Pricing['models'][number]
 const data = ref<Pricing>()
 const error = ref('')
 const saving = ref(false)
+const synced = ref('')
 const form = reactive({ provider: '', model: '', input: '0', output: '0', cache_read: '0', cache_write: '0', expression: '' })
 
 async function load() {
@@ -55,6 +56,16 @@ const save = () =>
 const remove = (m: Model) =>
   run(() => send<Pricing>('DELETE', `/pricing/models?revision=${data.value?.revision ?? 0}&provider=${encodeURIComponent(m.provider)}&model=${encodeURIComponent(m.model)}`))
 
+// Matched models are replaced by the BaseLLM expression; unmatched ones keep their prices.
+const sync = () =>
+  run(async () => {
+    type Sync = { matched: number; configured_models: number; unmatched: { model: string }[] }
+    const r = await send<Pricing & { sync: Sync }>('POST', '/pricing/models/sync', { revision: data.value?.revision ?? 0 })
+    const missing = r.sync.unmatched.map((u) => u.model).join('、')
+    synced.value = `已从 BaseLLM 同步 ${r.sync.matched} / ${r.sync.configured_models} 个模型` + (missing ? `；未匹配：${missing}` : '')
+    return r
+  })
+
 onMounted(load)
 </script>
 
@@ -70,8 +81,12 @@ onMounted(load)
       <UiInput v-model="form.cache_read" label="缓存读" />
       <UiInput v-model="form.cache_write" label="缓存写" />
       <div class="col-span-2"><UiInput v-model="form.expression" label="表达式（可选）" placeholder='len > 200000 ? tier("long", p*2.5 + c*15) : p*1.25 + c*10' /></div>
-      <div class="col-span-2 flex items-end md:col-span-4"><UiButton type="submit" :loading="saving">保存</UiButton></div>
+      <div class="col-span-2 flex items-end gap-2 md:col-span-4">
+        <UiButton type="submit" :loading="saving">保存</UiButton>
+        <UiButton variant="ghost" :loading="saving" @click="sync">从 BaseLLM 同步</UiButton>
+      </div>
     </form>
+    <p v-if="synced" class="text-xs text-slate-500">{{ synced }}</p>
     <section v-if="data" class="card overflow-x-auto">
       <p class="mb-2 text-xs text-slate-400">单位：美元 / 百万 Tokens</p>
       <table class="data-table">

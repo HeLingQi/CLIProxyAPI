@@ -2104,5 +2104,1328 @@
   "output": {
    "compile_error": true
   }
+ },
+ {
+  "expression": "len \u003c= 100000 ? tier(\"0_100k\", p * 0.1 + cr * 0.01 + cc * 0.125 + cc1h * 0.2 + c * 0.5) : tier(\"100k_plus\", p * 0.5 + cr * 0.05 + cc * 0.625 + cc1h * 1 + c * 2.5)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "100k_plus",
+   "usd_micros": 2566263
+  }
+ },
+ {
+  "expression": "len \u003c= 100000 ? tier(\"0_100k\", p * 0.1 + cr * 0.01 + cc * 0.125 + cc1h * 0.2 + c * 0.5) : tier(\"100k_plus\", p * 0.5 + cr * 0.05 + cc * 0.625 + cc1h * 1 + c * 2.5)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "100k_plus",
+   "usd_micros": 2566263
+  }
+ },
+ {
+  "expression": "len \u003c= 100000 ? tier(\"0_100k\", p * 0.1 + cr * 0.01 + cc * 0.125 + cc1h * 0.2 + c * 0.5) : tier(\"100k_plus\", p * 0.5 + cr * 0.05 + cc * 0.625 + cc1h * 1 + c * 2.5)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "100k_plus",
+   "usd_micros": 2566263
+  }
+ },
+ {
+  "expression": "len \u003c= 200000 ? tier(\"0_200k\", p * 0.1 + cr * 0.004 + c * 0.5) : tier(\"200k_plus\", p * 0.3 + cr * 0.012 + c * 1.5)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "0_200k",
+   "usd_micros": 507555
+  }
+ },
+ {
+  "expression": "len \u003c= 200000 ? tier(\"0_200k\", p * 0.1 + cr * 0.004 + c * 0.5) : tier(\"200k_plus\", p * 0.3 + cr * 0.012 + c * 1.5)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "200k_plus",
+   "usd_micros": 1522666
+  }
+ },
+ {
+  "expression": "len \u003c= 200000 ? tier(\"0_200k\", p * 0.1 + cr * 0.004 + c * 0.5) : tier(\"200k_plus\", p * 0.3 + cr * 0.012 + c * 1.5)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "200k_plus",
+   "usd_micros": 1522666
+  }
+ },
+ {
+  "expression": "len \u003c= 256000 ? tier(\"0_256k\", p * 0.05 + cr * 0.01 + cc * 0.0625 + c * 0.4) : tier(\"256k_plus\", p * 0.25 + cr * 0.05 + cc * 0.3125 + c * 2)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "0_256k",
+   "usd_micros": 372824
+  }
+ },
+ {
+  "expression": "len \u003c= 256000 ? tier(\"0_256k\", p * 0.05 + cr * 0.01 + cc * 0.0625 + c * 0.4) : tier(\"256k_plus\", p * 0.25 + cr * 0.05 + cc * 0.3125 + c * 2)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "256k_plus",
+   "usd_micros": 1864120
+  }
+ },
+ {
+  "expression": "len \u003c= 256000 ? tier(\"0_256k\", p * 0.05 + cr * 0.01 + cc * 0.0625 + c * 0.4) : tier(\"256k_plus\", p * 0.25 + cr * 0.05 + cc * 0.3125 + c * 2)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "256k_plus",
+   "usd_micros": 1864120
+  }
+ },
+ {
+  "expression": "len \u003c= 256000 ? tier(\"0_256k\", p * 0.4 + cc * 0.5 + c * 2.4) : tier(\"256k_plus\", p * 0.5 + cc * 0.625 + c * 3)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "0_256k",
+   "usd_micros": 2342592
+  }
+ },
+ {
+  "expression": "len \u003c= 256000 ? tier(\"0_256k\", p * 0.4 + cc * 0.5 + c * 2.4) : tier(\"256k_plus\", p * 0.5 + cc * 0.625 + c * 3)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "256k_plus",
+   "usd_micros": 2928240
+  }
+ },
+ {
+  "expression": "len \u003c= 256000 ? tier(\"0_256k\", p * 0.4 + cc * 0.5 + c * 2.4) : tier(\"256k_plus\", p * 0.5 + cc * 0.625 + c * 3)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "256k_plus",
+   "usd_micros": 2928240
+  }
+ },
+ {
+  "expression": "len \u003c= 272000 ? tier(\"0_272k\", p * 30 + c * 180) : tier(\"272k_plus\", p * 60 + c * 270)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "0_272k",
+   "usd_micros": 174814770
+  }
+ },
+ {
+  "expression": "len \u003c= 272000 ? tier(\"0_272k\", p * 30 + c * 180) : tier(\"272k_plus\", p * 60 + c * 270)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "272k_plus",
+   "usd_micros": 280740660
+  }
+ },
+ {
+  "expression": "len \u003c= 272000 ? tier(\"0_272k\", p * 30 + c * 180) : tier(\"272k_plus\", p * 60 + c * 270)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "272k_plus",
+   "usd_micros": 280740660
+  }
+ },
+ {
+  "expression": "len \u003c= 272000 ? tier(\"0_272k\", p * 8 + cr * 0.4 + cc * 10 + cc12h * 20 + ai * 8 + c * 40) : tier(\"272k_plus\", p * 16 + cr * 0.8 + cc * 20 + cc12h * 40 + ai * 8 + c * 60)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "0_272k",
+   "usd_micros": 40884655
+  }
+ },
+ {
+  "expression": "len \u003c= 272000 ? tier(\"0_272k\", p * 8 + cr * 0.4 + cc * 10 + cc12h * 20 + ai * 8 + c * 40) : tier(\"272k_plus\", p * 16 + cr * 0.8 + cc * 20 + cc12h * 40 + ai * 8 + c * 60)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "272k_plus",
+   "usd_micros": 66451782
+  }
+ },
+ {
+  "expression": "len \u003c= 272000 ? tier(\"0_272k\", p * 8 + cr * 0.4 + cc * 10 + cc12h * 20 + ai * 8 + c * 40) : tier(\"272k_plus\", p * 16 + cr * 0.8 + cc * 20 + cc12h * 40 + ai * 8 + c * 60)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "272k_plus",
+   "usd_micros": 66451782
+  }
+ },
+ {
+  "expression": "len \u003c= 32000 ? tier(\"0_32k\", p * 0.0273973 + cr * 0.00547945 + c * 0.273973) : len \u003c= 128000 ? tier(\"32k_128k\", p * 0.0547945 + cr * 0.00547945 + c * 0.547945) : tier(\"128k_plus\", p * 0.109589 + cr * 0.00547945 + c * 1.09589)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "128k_plus",
+   "usd_micros": 976018
+  }
+ },
+ {
+  "expression": "len \u003c= 32000 ? tier(\"0_32k\", p * 0.0273973 + cr * 0.00547945 + c * 0.273973) : len \u003c= 128000 ? tier(\"32k_128k\", p * 0.0547945 + cr * 0.00547945 + c * 0.547945) : tier(\"128k_plus\", p * 0.109589 + cr * 0.00547945 + c * 1.09589)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "128k_plus",
+   "usd_micros": 976018
+  }
+ },
+ {
+  "expression": "len \u003c= 32000 ? tier(\"0_32k\", p * 0.0273973 + cr * 0.00547945 + c * 0.273973) : len \u003c= 128000 ? tier(\"32k_128k\", p * 0.0547945 + cr * 0.00547945 + c * 0.547945) : tier(\"128k_plus\", p * 0.109589 + cr * 0.00547945 + c * 1.09589)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "128k_plus",
+   "usd_micros": 976018
+  }
+ },
+ {
+  "expression": "len \u003c= 32000 ? tier(\"0_32k\", p * 0.03 + cr * 0.006 + cc * 0.0375 + c * 0.13) : len \u003c= 256000 ? tier(\"32k_256k\", p * 0.1 + cr * 0.02 + cc * 0.125 + c * 0.4) : tier(\"256k_plus\", p * 0.2 + cr * 0.04 + cc * 0.25 + c * 0.8)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "32k_256k",
+   "usd_micros": 439475
+  }
+ },
+ {
+  "expression": "len \u003c= 32000 ? tier(\"0_32k\", p * 0.03 + cr * 0.006 + cc * 0.0375 + c * 0.13) : len \u003c= 256000 ? tier(\"32k_256k\", p * 0.1 + cr * 0.02 + cc * 0.125 + c * 0.4) : tier(\"256k_plus\", p * 0.2 + cr * 0.04 + cc * 0.25 + c * 0.8)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "256k_plus",
+   "usd_micros": 878950
+  }
+ },
+ {
+  "expression": "len \u003c= 32000 ? tier(\"0_32k\", p * 0.03 + cr * 0.006 + cc * 0.0375 + c * 0.13) : len \u003c= 256000 ? tier(\"32k_256k\", p * 0.1 + cr * 0.02 + cc * 0.125 + c * 0.4) : tier(\"256k_plus\", p * 0.2 + cr * 0.04 + cc * 0.25 + c * 0.8)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "256k_plus",
+   "usd_micros": 878950
+  }
+ },
+ {
+  "expression": "len \u003c= 32000 ? tier(\"0_32k\", p * 0.3 + cr * 0.06 + cc * 0.375 + c * 1.5) : len \u003c= 128000 ? tier(\"32k_128k\", p * 0.5 + cr * 0.1 + cc * 0.625 + c * 2.5) : len \u003c= 256000 ? tier(\"128k_256k\", p * 0.8 + cr * 0.16 + cc * 1 + c * 4) : tier(\"256k_plus\", p * 1.6 + cr * 0.32 + cc * 2 + c * 9.6)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "128k_256k",
+   "usd_micros": 4128146
+  }
+ },
+ {
+  "expression": "len \u003c= 32000 ? tier(\"0_32k\", p * 0.3 + cr * 0.06 + cc * 0.375 + c * 1.5) : len \u003c= 128000 ? tier(\"32k_128k\", p * 0.5 + cr * 0.1 + cc * 0.625 + c * 2.5) : len \u003c= 256000 ? tier(\"128k_256k\", p * 0.8 + cr * 0.16 + cc * 1 + c * 4) : tier(\"256k_plus\", p * 1.6 + cr * 0.32 + cc * 2 + c * 9.6)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "256k_plus",
+   "usd_micros": 9480983
+  }
+ },
+ {
+  "expression": "len \u003c= 32000 ? tier(\"0_32k\", p * 0.3 + cr * 0.06 + cc * 0.375 + c * 1.5) : len \u003c= 128000 ? tier(\"32k_128k\", p * 0.5 + cr * 0.1 + cc * 0.625 + c * 2.5) : len \u003c= 256000 ? tier(\"128k_256k\", p * 0.8 + cr * 0.16 + cc * 1 + c * 4) : tier(\"256k_plus\", p * 1.6 + cr * 0.32 + cc * 2 + c * 9.6)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "256k_plus",
+   "usd_micros": 9480983
+  }
+ },
+ {
+  "expression": "param(\"enable_thinking\") == true ? (len \u003c= 256000 ? tier(\"thinking_0_256k\", p * 0.4 + cr * 0.08 + cc * 0.5 + c * 4) : tier(\"thinking_256k_plus\", p * 1.2 + cr * 0.24 + cc * 1.5 + c * 12)) : (len \u003c= 256000 ? tier(\"0_256k\", p * 0.4 + cr * 0.08 + cc * 0.5 + c * 1.2) : tier(\"256k_plus\", p * 1.2 + cr * 0.24 + cc * 1.5 + c * 3.6))",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "0_256k",
+   "usd_micros": 1451727
+  }
+ },
+ {
+  "expression": "param(\"enable_thinking\") == true ? (len \u003c= 256000 ? tier(\"thinking_0_256k\", p * 0.4 + cr * 0.08 + cc * 0.5 + c * 4) : tier(\"thinking_256k_plus\", p * 1.2 + cr * 0.24 + cc * 1.5 + c * 12)) : (len \u003c= 256000 ? tier(\"0_256k\", p * 0.4 + cr * 0.08 + cc * 0.5 + c * 1.2) : tier(\"256k_plus\", p * 1.2 + cr * 0.24 + cc * 1.5 + c * 3.6))",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "thinking_256k_plus",
+   "usd_micros": 10784811
+  }
+ },
+ {
+  "expression": "param(\"enable_thinking\") == true ? (len \u003c= 256000 ? tier(\"thinking_0_256k\", p * 0.4 + cr * 0.08 + cc * 0.5 + c * 4) : tier(\"thinking_256k_plus\", p * 1.2 + cr * 0.24 + cc * 1.5 + c * 12)) : (len \u003c= 256000 ? tier(\"0_256k\", p * 0.4 + cr * 0.08 + cc * 0.5 + c * 1.2) : tier(\"256k_plus\", p * 1.2 + cr * 0.24 + cc * 1.5 + c * 3.6))",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "256k_plus",
+   "usd_micros": 4355182
+  }
+ },
+ {
+  "expression": "param(\"enable_thinking\") == true ? tier(\"thinking\", p * 0.2 + c * 2.4) : tier(\"standard\", p * 0.2 + c * 0.8)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 859259
+  }
+ },
+ {
+  "expression": "param(\"enable_thinking\") == true ? tier(\"thinking\", p * 0.2 + c * 2.4) : tier(\"standard\", p * 0.2 + c * 0.8)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "thinking",
+   "usd_micros": 2083950
+  }
+ },
+ {
+  "expression": "param(\"enable_thinking\") == true ? tier(\"thinking\", p * 0.2 + c * 2.4) : tier(\"standard\", p * 0.2 + c * 0.8)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 859259
+  }
+ },
+ {
+  "expression": "tier(\"image\", fixed(0.00342466)) * image_count",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "image",
+   "usd_micros": 10274
+  }
+ },
+ {
+  "expression": "tier(\"image\", fixed(0.00342466)) * image_count",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "image",
+   "usd_micros": 10274
+  }
+ },
+ {
+  "expression": "tier(\"image\", fixed(0.00342466)) * image_count",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "image",
+   "usd_micros": 10274
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0 + c * 0)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 0
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0 + c * 0)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 0
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0 + c * 0)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 0
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0 + cr * 0 + c * 0)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 0
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0 + cr * 0 + c * 0)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 0
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0 + cr * 0 + c * 0)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 0
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0 + cr * 0 + cc * 0 + c * 0)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 0
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0 + cr * 0 + cc * 0 + c * 0)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 0
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0 + cr * 0 + cc * 0 + c * 0)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 0
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0.1 + cr * 0.01 + ai * 0.3 + c * 0.4)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 433420
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0.1 + cr * 0.01 + ai * 0.3 + c * 0.4)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 433420
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0.1 + cr * 0.01 + ai * 0.3 + c * 0.4)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 433420
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0.2 + ai * 6.5 + c * 0)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 254135
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0.2 + ai * 6.5 + c * 0)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 254135
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0.2 + ai * 6.5 + c * 0)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 254135
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0.4 + ai * 3 + c * 2.2 + ao * 11.9)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 2207552
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0.4 + ai * 3 + c * 2.2 + ao * 11.9)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 2207552
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0.4 + ai * 3 + c * 2.2 + ao * 11.9)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 2207552
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0.6 + cr * 0.06 + ai * 10 + c * 2.4 + ao * 20)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 2654068
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0.6 + cr * 0.06 + ai * 10 + c * 2.4 + ao * 20)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 2654068
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 0.6 + cr * 0.06 + ai * 10 + c * 2.4 + ao * 20)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 2654068
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 1 + cr * 0.1 + cc * 1.25 + cc1h * 2 + c * 5)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 5132527
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 1 + cr * 0.1 + cc * 1.25 + cc1h * 2 + c * 5)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 5132527
+  }
+ },
+ {
+  "expression": "tier(\"standard\", p * 1 + cr * 0.1 + cc * 1.25 + cc1h * 2 + c * 5)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "standard",
+   "usd_micros": 5132527
+  }
+ },
+ {
+  "expression": "weekday(\"UTC\") \u003e= 1 \u0026\u0026 weekday(\"UTC\") \u003c= 5 \u0026\u0026 ((hour(\"UTC\") \u003e= 1 \u0026\u0026 hour(\"UTC\") \u003c 4) || (hour(\"UTC\") \u003e= 6 \u0026\u0026 hour(\"UTC\") \u003c 10)) ? tier(\"peak\", p * 0.3 + cr * 0.006 + c * 1.2) : tier(\"off_peak\", p * 0.15 + cr * 0.003 + c * 0.6)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-04T03:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 150000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "peak",
+   "usd_micros": 1290963
+  }
+ },
+ {
+  "expression": "weekday(\"UTC\") \u003e= 1 \u0026\u0026 weekday(\"UTC\") \u003c= 5 \u0026\u0026 ((hour(\"UTC\") \u003e= 1 \u0026\u0026 hour(\"UTC\") \u003c 4) || (hour(\"UTC\") \u003e= 6 \u0026\u0026 hour(\"UTC\") \u003c 10)) ? tier(\"peak\", p * 0.3 + cr * 0.006 + c * 1.2) : tier(\"off_peak\", p * 0.15 + cr * 0.003 + c * 0.6)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-07T15:30:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 300000,
+   "p": 1234567,
+   "thinking": true
+  },
+  "output": {
+   "tier": "off_peak",
+   "usd_micros": 645481
+  }
+ },
+ {
+  "expression": "weekday(\"UTC\") \u003e= 1 \u0026\u0026 weekday(\"UTC\") \u003c= 5 \u0026\u0026 ((hour(\"UTC\") \u003e= 1 \u0026\u0026 hour(\"UTC\") \u003c 4) || (hour(\"UTC\") \u003e= 6 \u0026\u0026 hour(\"UTC\") \u003c 10)) ? tier(\"peak\", p * 0.3 + cr * 0.006 + c * 1.2) : tier(\"off_peak\", p * 0.15 + cr * 0.003 + c * 0.6)",
+  "inputs": {
+   "ai": 1111,
+   "ao": 2222,
+   "at": "2026-03-05T10:15:00Z",
+   "c": 765432,
+   "cc": 23456,
+   "cc12h": 456,
+   "cc1h": 3456,
+   "cr": 345678,
+   "image_count": 3,
+   "len": 1100000,
+   "p": 1234567,
+   "thinking": false
+  },
+  "output": {
+   "tier": "off_peak",
+   "usd_micros": 645481
+  }
  }
 ]

@@ -30,6 +30,11 @@ class Upstream(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def do_GET(self):
+        if self.path == "/basellm.json":
+            return self.send(200, {"success": True, "data": {"billing_expr": {"Fixture": 'tier("standard", p * 2 + c * 4)', "unserved": "p"}}})
+        self.send(503, b"<html>unavailable</html>", "text/html")
+
     def do_POST(self):
         raw = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path == "/oauth/token":
@@ -106,7 +111,7 @@ api-keys:
     auth_file.write_text(json.dumps({"type": "codex", "access_token": "old-access", "refresh_token": "rt-1", "account_id": "acct-1",
                                      "email": "a@b.c", "expired": soon, "base_url": f"{base}/codex", "extra_field": "keep"}))
     subprocess.run([binary, "--import-bbolt", kv], check=True, stdout=subprocess.DEVNULL)
-    server = subprocess.Popen([binary], env={**os.environ, "CLIPROXY_TEST_CODEX_TOKEN_URL": f"{base}/oauth/token"})
+    server = subprocess.Popen([binary], env={**os.environ, "CLIPROXY_TEST_CODEX_TOKEN_URL": f"{base}/oauth/token", "CLIPROXY_TEST_BASELLM_URL": f"{base}/basellm.json"})
 
     def call(path, body=None, key="client-test-key", raw=False, headers=None):
         req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method="POST" if body is not None else "GET",
@@ -235,6 +240,25 @@ api-keys:
         time.sleep(0.5)
         newest = json.loads(urllib.request.urlopen(req).read())["items"][0]
         assert newest["effective_cost_usd_micros"] == 1_000_000 and newest["pricing_revision"] == 2, newest
+        # BaseLLM sync: a stale revision conflicts; a current one replaces served models the source knows (case-insensitive).
+        def sync(revision):
+            r = urllib.request.Request(f"http://127.0.0.1:{port}/v8/management/observability/pricing/models/sync", method="POST",
+                                       data=json.dumps({"revision": revision}).encode(),
+                                       headers={"Authorization": "Bearer test-only", "Content-Type": "application/json"})
+            try:
+                return 200, json.loads(urllib.request.urlopen(r).read())
+            except urllib.error.HTTPError as e:
+                return e.code, json.loads(e.read())
+        assert sync(1) == (409, {"error": {"code": "pricing_revision_conflict", "message": "Pricing catalog changed; reload and retry"}})
+        status, synced = sync(2)
+        assert status == 200 and synced["revision"] == 3 and synced["sync"]["matched"] == 1 == synced["sync"]["updated"], synced
+        assert {"provider": "codex", "model": "gpt-test"} in synced["sync"]["unmatched"] and synced["sync"]["source"].startswith("https://basellm.github.io/"), synced["sync"]
+        priced = [m for m in synced["models"] if (m["provider"], m["model"]) == ("openai", "fixture")]
+        assert priced[0]["expression"] == 'tier("standard", p * 2 + c * 4)' and priced[0]["source"] == synced["sync"]["source"], priced
+        assert call("/v1/chat/completions", {"model": "fixture", "messages": []})[0] == 200
+        time.sleep(0.5)
+        newest = json.loads(urllib.request.urlopen(req).read())["items"][0]
+        assert newest["effective_cost_usd_micros"] == 40 and newest["pricing_revision"] == 3, newest
         # Hot reload: a new alias appears, the 429 cooldown on bad-key survives, invalid YAML keeps the old config.
         cfg = Path("config.yaml")
         original = cfg.read_text()
@@ -309,7 +333,7 @@ api-keys:
 
         oauth = [e for e in items if e.get("auth_type") == "oauth"]
         assert len(oauth) == 1 and oauth[0]["auth_id"] == "codex-test.json", oauth
-        print("proxy: payload rules, request-scoped-errors, session affinity, header passthrough, keepalive, hot reload, oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage, base and expression pricing: OK")
+        print("proxy: BaseLLM price sync, payload rules, request-scoped-errors, session affinity, header passthrough, keepalive, hot reload, oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage, base and expression pricing: OK")
     finally:
         server.terminate()
         server.wait(timeout=5)

@@ -1,8 +1,9 @@
 //! Pricing expressions (port of Go internal/pricing/expression.go) and catalog writes.
 
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use chrono::{DateTime, Datelike, Timelike, Utc};
 use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 
 const MAX_BYTES: usize = 4096;
 const MAX_TOKENS: usize = 2048;
@@ -578,6 +579,68 @@ pub fn normalize_model(v: &Value) -> Result<Value> {
     Ok(out)
 }
 
+/// Replaces the entry with the same provider and model, or adds one (Go mergeModels).
+pub fn upsert(models: &mut Vec<Value>, model: Value) {
+    match models
+        .iter_mut()
+        .find(|m| m["provider"] == model["provider"] && m["model"] == model["model"])
+    {
+        Some(existing) => *existing = model,
+        None => models.push(model),
+    }
+}
+
+pub const BASELLM_SOURCE: &str =
+    "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json";
+
+/// Go LoadBaseLLMModels after the fetch: the source's expressions for the served
+/// (provider, model) pairs, matched by model name ignoring case, plus the sync summary.
+/// One invalid source expression fails the whole sync, so nothing unbillable is stored.
+pub fn basellm_models(body: &[u8], targets: &[(String, String)]) -> Result<(Vec<Value>, Value)> {
+    let root: Value = serde_json::from_slice(body).context("pricing source is not JSON")?;
+    ensure!(root["success"] == true, "pricing source reported failure");
+    let mut expressions = HashMap::new();
+    for (name, e) in root["data"]["billing_expr"]
+        .as_object()
+        .into_iter()
+        .flatten()
+    {
+        let (name, e) = (name.trim(), e.as_str().unwrap_or_default().trim());
+        if !name.is_empty() && !e.is_empty() {
+            Expression::compile(e)
+                .with_context(|| format!("invalid pricing expression for {name}"))?;
+            expressions.insert(name.to_lowercase(), e);
+        }
+    }
+    ensure!(
+        !expressions.is_empty(),
+        "pricing source contains no expressions"
+    );
+    let (mut seen, mut models, mut unmatched) = (HashSet::new(), vec![], vec![]);
+    for (provider, model) in targets {
+        let (provider, model) = (provider.trim().to_lowercase(), model.trim());
+        let name = model.to_lowercase();
+        if provider.is_empty() || model.is_empty() || !seen.insert((provider.clone(), name.clone()))
+        {
+            continue;
+        }
+        match expressions.get(&name) {
+            Some(e) => models.push(normalize_model(&json!({
+                "provider": provider, "model": model, "expression": e, "source": BASELLM_SOURCE
+            }))?),
+            None => unmatched.push(json!({"provider": provider, "model": model})),
+        }
+    }
+    let summary = json!({
+        "source": BASELLM_SOURCE,
+        "configured_models": seen.len(),
+        "matched": models.len(),
+        "updated": models.len(),
+        "unmatched": unmatched,
+    });
+    Ok((models, summary))
+}
+
 /// Applies a change at the expected revision; models stay sorted by provider then model.
 pub fn mutate(
     state: &Value,
@@ -653,4 +716,40 @@ pub fn oracle(path: &std::path::Path) -> Result<()> {
     }
     println!("{}", serde_json::to_string_pretty(&cases)?);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn basellm_matches_served_models_ignoring_case() {
+        let body = br#"{"success":true,"data":{"billing_expr":{"GPT-Up":"tier(\"standard\", p * 2 + c * 4)","other":"p"}}}"#;
+        let pair = |p: &str, m: &str| (p.to_owned(), m.to_owned());
+        let targets = [
+            pair("OpenAI", "gpt-up"),
+            pair("openai", "GPT-UP"),
+            pair("codex", "nope"),
+        ];
+        let (models, summary) = basellm_models(body, &targets).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0]["provider"], "openai");
+        assert_eq!(models[0]["model"], "gpt-up");
+        assert_eq!(models[0]["expression"], "tier(\"standard\", p * 2 + c * 4)");
+        assert_eq!(models[0]["source"], BASELLM_SOURCE);
+        assert_eq!(summary["configured_models"], 2);
+        assert_eq!(summary["matched"], 1);
+        assert_eq!(
+            summary["unmatched"],
+            json!([{"provider": "codex", "model": "nope"}])
+        );
+        for bad in [
+            &br#"{"success":false,"data":{"billing_expr":{"a":"p"}}}"#[..],
+            br#"{"success":true,"data":{"billing_expr":{}}}"#,
+            br#"{"success":true,"data":{"billing_expr":{"a":"p +"}}}"#,
+            b"<html>",
+        ] {
+            assert!(basellm_models(bad, &targets).is_err());
+        }
+    }
 }

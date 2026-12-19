@@ -51,6 +51,7 @@ struct App {
     work: Arc<Semaphore>,
     fails: Mutex<HashMap<IpAddr, Fail>>,
     catalog: usage::SharedCatalog,
+    live: Arc<proxy::Live>,
 }
 
 fn deny(code: StatusCode, message: impl Into<String>) -> Response {
@@ -241,6 +242,7 @@ fn pricing_error(code: StatusCode, kind: &str, message: &str) -> Response {
 /// Read-modify-write of the price catalog in one IMMEDIATE transaction, then swap the live catalog.
 async fn write_pricing(
     app: Arc<App>,
+    sync: Option<Value>,
     f: impl FnOnce(&Value) -> Result<Value> + Send + 'static,
 ) -> Response {
     let Ok(permit) = app.work.clone().try_acquire_owned() else {
@@ -262,7 +264,13 @@ async fn write_pricing(
     })
     .await;
     match result {
-        Ok(Ok(state)) => Json(state).into_response(),
+        Ok(Ok(mut state)) => {
+            // Go reports the sync summary next to the new catalog state, not inside it.
+            if let Some(sync) = sync {
+                state["sync"] = sync;
+            }
+            Json(state).into_response()
+        }
         Ok(Err(e)) if e.is::<pricing::Conflict>() => pricing_error(
             StatusCode::CONFLICT,
             "pricing_revision_conflict",
@@ -310,15 +318,62 @@ async fn put_pricing(State(app): State<Arc<App>>, body: axum::body::Bytes) -> Re
     let Ok(model) = pricing::normalize_model(&v) else {
         return invalid();
     };
-    write_pricing(app, move |state| {
+    write_pricing(app, None, move |state| {
         pricing::mutate(state, revision, |models| {
-            match models
-                .iter_mut()
-                .find(|m| m["provider"] == model["provider"] && m["model"] == model["model"])
-            {
-                Some(existing) => *existing = model,
-                None => models.push(model),
-            }
+            pricing::upsert(models, model);
+            Ok(())
+        })
+    })
+    .await
+}
+
+/// Go SyncPricingModels: imports BaseLLM expressions for the models this instance serves.
+async fn sync_pricing(State(app): State<Arc<App>>, body: axum::body::Bytes) -> Response {
+    let revision = serde_json::from_slice::<Value>(&body)
+        .ok()
+        .filter(Value::is_object)
+        .and_then(|v| match v.get("revision") {
+            None => Some(0),
+            Some(r) => r.as_i64().filter(|n| *n >= 0),
+        });
+    let Some(revision) = revision else {
+        return pricing_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_revision",
+            "Pricing revision must be a non-negative integer",
+        );
+    };
+    let targets = app.live.get().price_targets();
+    let loaded: Result<(Vec<Value>, Value)> = async {
+        let url = std::env::var("CLIPROXY_TEST_BASELLM_URL")
+            .unwrap_or_else(|_| pricing::BASELLM_SOURCE.into());
+        // A hung source must not hold the management request open forever.
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()?;
+        let mut resp = client.get(url).send().await?.error_for_status()?;
+        let mut raw = vec![];
+        while let Some(chunk) = resp.chunk().await? {
+            raw.extend_from_slice(&chunk);
+            ensure!(raw.len() <= 4 << 20, "pricing source exceeds size limit");
+        }
+        pricing::basellm_models(&raw, &targets)
+    }
+    .await;
+    let (models, summary) = match loaded {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("pricing source sync failed: {e:#}");
+            return pricing_error(
+                StatusCode::BAD_GATEWAY,
+                "pricing_sync_failed",
+                "Failed to synchronize model pricing",
+            );
+        }
+    };
+    write_pricing(app, Some(summary), move |state| {
+        pricing::mutate(state, revision, |all| {
+            models.into_iter().for_each(|m| pricing::upsert(all, m));
             Ok(())
         })
     })
@@ -353,7 +408,7 @@ async fn delete_pricing(
             "Invalid pricing model",
         );
     }
-    write_pricing(app, move |state| {
+    write_pricing(app, None, move |state| {
         pricing::mutate(state, revision, |models| {
             let before = models.len();
             models
@@ -511,6 +566,7 @@ async fn main() -> Result<()> {
         work: Arc::new(Semaphore::new(8)),
         fails: Mutex::default(),
         catalog,
+        live: live.clone(),
     });
     let mut app = Router::new().route("/healthz", get(|| async { Json(json!({"status": "ok"})) }));
     tokio::spawn(watch(path.clone(), live.clone(), state.clone(), recorder));
@@ -524,6 +580,7 @@ async fn main() -> Result<()> {
                     .put(put_pricing)
                     .delete(delete_pricing),
             )
+            .route("/pricing/models/sync", post(sync_pricing))
             .route_layer(middleware::from_fn_with_state(state.clone(), auth))
             .with_state(state);
         app = app.nest("/v8/management/observability", admin);

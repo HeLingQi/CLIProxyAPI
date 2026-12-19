@@ -291,19 +291,36 @@ impl Proxy {
             .any(|o| o.disk_rotated())
     }
 
+    /// Client-facing model names of one credential, without its prefix.
+    fn names(&self, c: &Cred) -> Vec<String> {
+        if c.models.is_empty() {
+            self.codex_models
+                .iter()
+                .filter(|m| !excluded(&c.excluded, m))
+                .cloned()
+                .collect()
+        } else {
+            c.models.iter().map(|(alias, _)| alias.clone()).collect()
+        }
+    }
+
+    /// Sorted (provider, model) pairs to price, as Go lists the available provider models.
+    pub fn price_targets(&self) -> Vec<(String, String)> {
+        let pairs = |c: &Cred| {
+            let provider = c.provider.to_lowercase();
+            self.names(c)
+                .into_iter()
+                .map(move |n| (provider.clone(), n))
+        };
+        let mut out: Vec<_> = self.cfg.creds.iter().flat_map(pairs).collect();
+        out.sort();
+        out
+    }
+
     pub fn models(&self) -> Value {
         let mut seen = std::collections::BTreeSet::new();
         for c in &self.cfg.creds {
-            let names: Vec<String> = if c.models.is_empty() {
-                self.codex_models
-                    .iter()
-                    .filter(|m| !excluded(&c.excluded, m))
-                    .cloned()
-                    .collect()
-            } else {
-                c.models.iter().map(|(alias, _)| alias.clone()).collect()
-            };
-            for n in names {
+            for n in self.names(c) {
                 let id = if c.prefix.is_empty() {
                     n
                 } else {
