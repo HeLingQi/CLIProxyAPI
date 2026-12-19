@@ -213,9 +213,18 @@ api-keys:
         assert len(failed) == 1 and failed[0]["failure_status_code"] == 400
         codex = [e for e in fresh if e["provider"] == "codex"]
         assert len(codex) == 4 and all(e["input_tokens"] == 10 and e["response_model"] == "gpt-up" for e in codex), codex
+        # A price written through management applies to the next request (expression pricing).
+        put = urllib.request.Request(f"http://127.0.0.1:{port}/v8/management/observability/pricing/models", method="PUT",
+                                     data=json.dumps({"revision": 1, "provider": "openai", "model": "fixture", "expression": "fixed(1) + c*0"}).encode(),
+                                     headers={"Authorization": "Bearer test-only", "Content-Type": "application/json"})
+        assert json.loads(urllib.request.urlopen(put).read())["revision"] == 2
+        assert call("/v1/chat/completions", {"model": "fixture", "messages": []})[0] == 200
+        time.sleep(0.5)
+        newest = json.loads(urllib.request.urlopen(req).read())["items"][0]
+        assert newest["effective_cost_usd_micros"] == 1_000_000 and newest["pricing_revision"] == 2, newest
         oauth = [e for e in items if e.get("auth_type") == "oauth"]
         assert len(oauth) == 1 and oauth[0]["auth_id"] == "codex-test.json", oauth
-        print("proxy: oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage and pricing: OK")
+        print("proxy: oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage, base and expression pricing: OK")
     finally:
         server.terminate()
         server.wait(timeout=5)

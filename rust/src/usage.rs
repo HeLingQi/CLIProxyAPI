@@ -8,6 +8,7 @@ use std::{
     collections::HashMap,
     path::Path,
     sync::{
+        Arc, RwLock,
         atomic::{AtomicU64, Ordering},
         mpsc::{Receiver, SyncSender, TrySendError, sync_channel},
     },
@@ -95,8 +96,11 @@ pub fn mask(key: &str) -> String {
 
 struct Price {
     micros: [i64; 4],
-    expression: bool,
+    expression: Option<crate::pricing::Expression>,
 }
+
+/// The active catalog; price writes swap it so new records use the new revision.
+pub type SharedCatalog = Arc<RwLock<Arc<Catalog>>>;
 
 /// Base-price catalog snapshot; expression pricing lands with the pricing write stage.
 pub struct Catalog {
@@ -132,7 +136,8 @@ impl Catalog {
                 .map(|k| micros(&p[k]).unwrap_or(-1));
             let expression = m["expression"]
                 .as_str()
-                .is_some_and(|e| !e.trim().is_empty());
+                .filter(|e| !e.trim().is_empty())
+                .and_then(|e| crate::pricing::Expression::compile(e).ok());
             prices.insert(
                 (key("provider"), key("model")),
                 Price { micros, expression },
@@ -154,11 +159,30 @@ impl Catalog {
                 self.prices
                     .get(&(provider.clone(), m.trim().to_lowercase()))
             })?;
-        if price.expression || price.micros.iter().any(|p| *p < 0) {
-            return None;
-        }
         let t = r.tokens;
         let uncached = t.input - t.cache_read - t.cache_write;
+        if let Some(e) = &price.expression {
+            // Go Quote: generic cache writes exclude the 1h/12h buckets; len falls back to the input sum.
+            // shortcut: thinking is inferred from reasoning tokens only; Go also counts a requested reasoning effort.
+            let inputs = crate::pricing::Inputs {
+                uncached,
+                cache_read: t.cache_read,
+                cache_write: t.cache_write,
+                output: t.output,
+                input_length: if t.input > 0 {
+                    t.input
+                } else {
+                    uncached + t.cache_read + t.cache_write
+                },
+                thinking: t.reasoning > 0,
+                at: Some(r.at),
+                ..Default::default()
+            };
+            return e.evaluate(&inputs).ok().map(|(micros, _)| micros);
+        }
+        if price.micros.iter().any(|p| *p < 0) {
+            return None;
+        }
         let [input, output, cache_read, cache_write] = price.micros;
         let mut sum: i64 = 0;
         for (tokens, price) in [
@@ -182,7 +206,7 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    pub fn start(db_path: &Path, catalog: Catalog) -> Result<Recorder> {
+    pub fn start(db_path: &Path, catalog: SharedCatalog) -> Result<Recorder> {
         let db = crate::store::open(db_path)?;
         // Bounded queue: under overload records are dropped rather than blocking requests (as in Go).
         let (tx, rx) = sync_channel(4096);
@@ -205,11 +229,12 @@ impl Recorder {
     }
 }
 
-fn writer(mut db: Connection, rx: Receiver<Record>, catalog: Catalog) {
+fn writer(mut db: Connection, rx: Receiver<Record>, catalog: SharedCatalog) {
     while let Ok(first) = rx.recv() {
         let mut batch = vec![first];
         batch.extend(rx.try_iter().take(511));
-        if let Err(err) = write_batch(&mut db, &batch, &catalog) {
+        let current = catalog.read().unwrap().clone();
+        if let Err(err) = write_batch(&mut db, &batch, &current) {
             eprintln!("usage history write failed: {err:#}");
         }
     }
@@ -384,6 +409,8 @@ mod tests {
             },
         };
         assert_eq!(catalog.quote(&r), Some(37));
+        let tiered = Catalog::load(&serde_json::from_str(r#"{"revision":2,"models":[{"provider":"openai","model":"fixture","base_prices":{"input":0,"output":0,"cache_read":0,"cache_write":0},"expression":"len > 5 ? tier(\"long\", p*2 + c*10) : p"}]}"#).unwrap());
+        assert_eq!(tiered.quote(&r), Some(70));
         assert_eq!(
             micros(&serde_json::from_str("1.5").unwrap()),
             Some(1_500_000)

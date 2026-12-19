@@ -1,6 +1,7 @@
 mod config;
 mod import;
 mod oauth;
+mod pricing;
 mod proxy;
 mod store;
 mod translate;
@@ -48,6 +49,7 @@ struct App {
     remote: bool,
     work: Arc<Semaphore>,
     fails: Mutex<HashMap<IpAddr, Fail>>,
+    catalog: usage::SharedCatalog,
 }
 
 fn deny(code: StatusCode, message: impl Into<String>) -> Response {
@@ -222,6 +224,141 @@ async fn events(State(app): State<Arc<App>>, Query(a): Query<Args>) -> Response 
     query(app, move |db| store::events(db, limit, a.before, &fp)).await
 }
 
+fn pricing_error(code: StatusCode, kind: &str, message: &str) -> Response {
+    (
+        code,
+        Json(json!({"error": {"code": kind, "message": message}})),
+    )
+        .into_response()
+}
+
+/// Read-modify-write of the price catalog in one IMMEDIATE transaction, then swap the live catalog.
+async fn write_pricing(
+    app: Arc<App>,
+    f: impl FnOnce(&Value) -> Result<Value> + Send + 'static,
+) -> Response {
+    let Ok(permit) = app.work.clone().try_acquire_owned() else {
+        return deny(StatusCode::TOO_MANY_REQUESTS, "management is busy");
+    };
+    let (path, catalog) = (app.path.clone(), app.catalog.clone());
+    let result = spawn_blocking(move || -> Result<Value> {
+        let _permit = permit;
+        let mut db = Connection::open(&path)?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let next = f(&store::pricing(&tx)?)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO metadata VALUES('pricing', ?)",
+            [next.to_string()],
+        )?;
+        tx.commit()?;
+        *catalog.write().unwrap() = Arc::new(usage::Catalog::load(&next));
+        Ok(next)
+    })
+    .await;
+    match result {
+        Ok(Ok(state)) => Json(state).into_response(),
+        Ok(Err(e)) if e.is::<pricing::Conflict>() => pricing_error(
+            StatusCode::CONFLICT,
+            "pricing_revision_conflict",
+            "Pricing catalog changed; reload and retry",
+        ),
+        Ok(Err(e)) if e.is::<pricing::NotFound>() => pricing_error(
+            StatusCode::NOT_FOUND,
+            "pricing_model_not_found",
+            "Pricing model was not found",
+        ),
+        Ok(Err(e)) => {
+            eprintln!("pricing write failed: {e:#}");
+            pricing_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                "Internal server error",
+            )
+        }
+        Err(_) => pricing_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            "Internal server error",
+        ),
+    }
+}
+
+async fn put_pricing(State(app): State<Arc<App>>, body: axum::body::Bytes) -> Response {
+    let invalid = || {
+        pricing_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_pricing",
+            "Invalid pricing model",
+        )
+    };
+    let Ok(v) = serde_json::from_slice::<Value>(&body) else {
+        return invalid();
+    };
+    let revision = match v.get("revision") {
+        None => 0,
+        Some(r) => match r.as_i64() {
+            Some(n) if n >= 0 => n,
+            _ => return invalid(),
+        },
+    };
+    let Ok(model) = pricing::normalize_model(&v) else {
+        return invalid();
+    };
+    write_pricing(app, move |state| {
+        pricing::mutate(state, revision, |models| {
+            match models
+                .iter_mut()
+                .find(|m| m["provider"] == model["provider"] && m["model"] == model["model"])
+            {
+                Some(existing) => *existing = model,
+                None => models.push(model),
+            }
+            Ok(())
+        })
+    })
+    .await
+}
+
+async fn delete_pricing(
+    State(app): State<Arc<App>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let Some(revision) = q
+        .get("revision")
+        .and_then(|r| r.trim().parse::<i64>().ok())
+        .filter(|r| *r >= 0)
+    else {
+        return pricing_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_revision",
+            "Pricing revision must be a non-negative integer",
+        );
+    };
+    let key = |k: &str| {
+        q.get(k)
+            .map(|v| v.trim().to_lowercase())
+            .unwrap_or_default()
+    };
+    let (provider, model) = (key("provider"), key("model"));
+    if provider.is_empty() || model.is_empty() {
+        return pricing_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_pricing",
+            "Invalid pricing model",
+        );
+    }
+    write_pricing(app, move |state| {
+        pricing::mutate(state, revision, |models| {
+            let before = models.len();
+            models
+                .retain(|m| !(m["provider"] == provider.as_str() && m["model"] == model.as_str()));
+            anyhow::ensure!(models.len() < before, pricing::NotFound);
+            Ok(())
+        })
+    })
+    .await
+}
+
 async fn asset(uri: hyper::Uri) -> Response {
     let path = match uri.path() {
         "/management.html" => "index.html",
@@ -255,6 +392,9 @@ async fn main() -> Result<()> {
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--config") => path = args.next().context("missing config path")?.into(),
+            Some("--pricing-oracle") => {
+                return pricing::oracle(&PathBuf::from(args.next().context("missing cases path")?));
+            }
             Some("--translate-oracle") => {
                 return translate::oracle(&PathBuf::from(
                     args.next().context("missing cases path")?,
@@ -284,9 +424,11 @@ async fn main() -> Result<()> {
         println!("Imported {} records", import::snapshot(&mut db, &file)?);
         return Ok(());
     }
-    let catalog = usage::Catalog::load(&store::pricing(&db)?);
+    let catalog: usage::SharedCatalog = Arc::new(std::sync::RwLock::new(Arc::new(
+        usage::Catalog::load(&store::pricing(&db)?),
+    )));
     drop(db);
-    let recorder = usage::Recorder::start(&db_path, catalog)?;
+    let recorder = usage::Recorder::start(&db_path, catalog.clone())?;
     let management = std::mem::take(&mut cfg.management);
     let tls = std::mem::take(&mut cfg.tls);
     let (cfg_host, cfg_port) = (std::mem::take(&mut cfg.host), cfg.port);
@@ -308,6 +450,7 @@ async fn main() -> Result<()> {
         remote: management.allow_remote,
         work: Arc::new(Semaphore::new(8)),
         fails: Mutex::default(),
+        catalog,
     });
     let mut app = Router::new().route("/healthz", get(|| async { Json(json!({"status": "ok"})) }));
     if enabled {
@@ -316,7 +459,9 @@ async fn main() -> Result<()> {
             .route("/usage/events", get(events))
             .route(
                 "/pricing/models",
-                get(|State(app): State<Arc<App>>| query(app, store::pricing)),
+                get(|State(app): State<Arc<App>>| query(app, store::pricing))
+                    .put(put_pricing)
+                    .delete(delete_pricing),
             )
             .route_layer(middleware::from_fn_with_state(state.clone(), auth))
             .with_state(state);

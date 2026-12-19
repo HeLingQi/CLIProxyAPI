@@ -39,12 +39,13 @@ export type UsageEvent = {
 export type EventsPage = { items: UsageEvent[]; next_before?: number }
 export type Pricing = {
   revision: number
-  models: { provider: string; model: string; base_prices: Record<'input' | 'output' | 'cache_read' | 'cache_write', number>; source?: string }[]
+  models: { provider: string; model: string; base_prices: Record<'input' | 'output' | 'cache_read' | 'cache_write', number>; expression?: string; source?: string }[]
 }
 
-export async function api<T>(path: string, key = useSession().key): Promise<T> {
+export async function api<T>(path: string, key = useSession().key, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`/v8/management/observability${path}`, {
-    headers: { Authorization: `Bearer ${key}` },
+    ...init,
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     cache: 'no-store',
   })
   const body = await res.json().catch(() => ({}))
@@ -52,9 +53,13 @@ export async function api<T>(path: string, key = useSession().key): Promise<T> {
     useSession().clear()
     await router.push('/login')
   }
-  if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
+  // Pricing errors are {error: {code, message}}; others are {error: string}.
+  if (!res.ok) throw new Error(body.error?.message ?? body.error ?? `HTTP ${res.status}`)
   return body as T
 }
 
 export const number = (n: number) => n.toLocaleString('zh-CN')
 export const usd = (micros: number) => `$${(micros / 1e6).toFixed(6)}`
+
+export const send = <T>(method: string, path: string, body?: unknown) =>
+  api<T>(path, useSession().key, { method, body: body === undefined ? undefined : JSON.stringify(body) })
