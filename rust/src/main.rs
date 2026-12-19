@@ -2,6 +2,7 @@ mod config;
 mod import;
 mod proxy;
 mod store;
+mod translate;
 mod usage;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -253,6 +254,11 @@ async fn main() -> Result<()> {
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--config") => path = args.next().context("missing config path")?.into(),
+            Some("--translate-oracle") => {
+                return translate::oracle(&PathBuf::from(
+                    args.next().context("missing cases path")?,
+                ));
+            }
             Some("--import-bbolt") => {
                 snapshot = Some(PathBuf::from(args.next().context("missing snapshot path")?))
             }

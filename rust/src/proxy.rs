@@ -1,4 +1,5 @@
 use crate::config::{Config, Cred, Kind, Strategy};
+use crate::translate::{self, ChatToResponses, CodexToChat};
 use crate::usage::{Record, Recorder, Tokens};
 use axum::{
     Json,
@@ -14,7 +15,7 @@ use std::{
     collections::HashMap,
     pin::Pin,
     sync::{Arc, Mutex},
-    task::{Context, Poll},
+    task::{Context, Poll, ready},
     time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
@@ -117,12 +118,7 @@ impl Proxy {
     }
 
     /// Candidate (credential, upstream model) pairs, ordered by the routing strategy.
-    fn candidates(&self, endpoint: Endpoint, requested: &str) -> Vec<(usize, String)> {
-        let kind = if endpoint == Endpoint::Chat {
-            Kind::Compat
-        } else {
-            Kind::Codex
-        };
+    fn candidates(&self, requested: &str) -> Vec<(usize, String)> {
         let creds = &self.cfg.creds;
         let (prefix, model) = match requested.split_once('/') {
             Some((p, m)) if creds.iter().any(|c| c.prefix == p) => (Some(p), m),
@@ -134,10 +130,7 @@ impl Proxy {
                 Some(p) => c.prefix == p,
                 None => !self.cfg.routing.force_prefix || c.prefix.is_empty() || c.prefix == model,
             };
-            if c.kind == kind
-                && prefix_ok
-                && (c.weight > 0 || self.cfg.routing.strategy != Strategy::Weighted)
-            {
+            if prefix_ok && (c.weight > 0 || self.cfg.routing.strategy != Strategy::Weighted) {
                 out.extend(self.serves(c, model).into_iter().map(|up| (i, up)));
             }
         }
@@ -379,14 +372,22 @@ impl Attempt {
 fn upstream_body(
     c: &Cred,
     endpoint: Endpoint,
-    mut body: Value,
+    client: &Value,
     upstream: &str,
     effort: Option<&str>,
 ) -> Value {
+    let stream = client["stream"] == true;
+    let mut body = match (endpoint, c.kind) {
+        (Endpoint::Responses, Kind::Compat) => {
+            translate::responses_to_chat_request(client, upstream, stream)
+        }
+        (Endpoint::Chat, Kind::Codex) => translate::chat_to_codex_request(client, upstream, stream),
+        _ => client.clone(),
+    };
     body["model"] = json!(upstream);
-    match (endpoint, effort) {
-        (Endpoint::Chat, Some(e)) => body["reasoning_effort"] = json!(e),
-        (Endpoint::Responses, Some(e)) => body["reasoning"]["effort"] = json!(e),
+    match (c.kind, effort) {
+        (Kind::Compat, Some(e)) => body["reasoning_effort"] = json!(e),
+        (Kind::Codex, Some(e)) => body["reasoning"]["effort"] = json!(e),
         _ => {}
     }
     if c.kind == Kind::Compat && body["stream"] == true {
@@ -402,7 +403,6 @@ fn upstream_body(
 fn upstream_request(
     p: &Proxy,
     cand: &(usize, String),
-    endpoint: Endpoint,
     client: &HeaderMap,
     body: &Value,
 ) -> reqwest::RequestBuilder {
@@ -426,7 +426,7 @@ fn upstream_request(
     if !c.api_key.is_empty() {
         r = r.bearer_auth(&c.api_key);
     }
-    if c.cloak && endpoint == Endpoint::Responses {
+    if c.cloak {
         let originator = client
             .get("originator")
             .and_then(|v| v.to_str().ok())
@@ -498,11 +498,11 @@ async fn forward(p: Arc<Proxy>, endpoint: Endpoint, req: Request) -> Response {
     };
     let client_stream = body["stream"] == true;
     let (base, effort) = split_suffix(&requested);
-    let cands = p.candidates(endpoint, base);
+    let cands = p.candidates(base);
     if cands.is_empty() {
         return error(
             StatusCode::NOT_FOUND,
-            &format!("model {requested} is not available on this endpoint"),
+            &format!("model {requested} is not available"),
             "invalid_request_error",
         );
     }
@@ -549,18 +549,25 @@ async fn forward(p: Arc<Proxy>, endpoint: Endpoint, req: Request) -> Response {
                 client_key: client_key.clone(),
                 started: Instant::now(),
             };
-            let up_body = upstream_body(c, endpoint, body.clone(), &cand.1, effort);
-            match upstream_request(&p, cand, endpoint, &headers, &up_body)
-                .send()
-                .await
-            {
+            let up_body = upstream_body(c, endpoint, &body, &cand.1, effort);
+            match upstream_request(&p, cand, &headers, &up_body).send().await {
                 Err(err) => {
                     eprintln!("upstream {} request failed: {err}", c.provider);
                     p.cool(cand, 502, None);
                     last = Some((502, Bytes::from_static(br#"{"error":{"message":"upstream request failed","type":"upstream_error"}}"#)));
                 }
                 Ok(resp) if resp.status().is_success() => {
-                    return respond(p.clone(), attempt, c.kind, client_stream, resp).await;
+                    let conv = Conv::new(endpoint, c.kind, base, &body);
+                    return respond(
+                        p.clone(),
+                        attempt,
+                        conv,
+                        client_stream,
+                        resp,
+                        &up_body,
+                        &body,
+                    )
+                    .await;
                 }
                 Ok(resp) => {
                     let status = resp.status().as_u16();
@@ -652,9 +659,11 @@ fn scan(v: &Value, tokens: &mut Option<Tokens>, model: &mut String) {
 async fn respond(
     p: Arc<Proxy>,
     attempt: Attempt,
-    kind: Kind,
+    conv: Conv,
     client_stream: bool,
     resp: reqwest::Response,
+    up_body: &Value,
+    client: &Value,
 ) -> Response {
     let first = Instant::now();
     if client_stream {
@@ -664,6 +673,8 @@ async fn respond(
             tokens: None,
             model: String::new(),
             first: None,
+            conv,
+            ended: false,
         };
         let body = Body::from_stream(Recording {
             tap,
@@ -678,6 +689,7 @@ async fn respond(
         )
             .into_response();
     }
+    let kind = p.cfg.creds[attempt.cand.0].kind;
     let bytes = match resp.bytes().await {
         Ok(b) => b,
         Err(_) => {
@@ -709,6 +721,9 @@ async fn respond(
             }
         }
         match terminal {
+            Some(v) if v["type"] != "response.failed" && matches!(conv, Conv::ToChat(_)) => {
+                Bytes::from(translate::codex_to_chat_nonstream(&v, client).to_string())
+            }
             Some(v) if v["type"] != "response.failed" => Bytes::from(v["response"].to_string()),
             other => {
                 attempt.record(
@@ -728,10 +743,19 @@ async fn respond(
             }
         }
     } else {
-        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
-            scan(&v, &mut tokens, &mut model);
+        match serde_json::from_slice::<Value>(&bytes) {
+            Ok(v) => {
+                scan(&v, &mut tokens, &mut model);
+                if matches!(conv, Conv::ToResponses(_)) {
+                    Bytes::from(
+                        translate::chat_to_responses_nonstream(&v, up_body, client).to_string(),
+                    )
+                } else {
+                    bytes
+                }
+            }
+            Err(_) => bytes,
         }
-        bytes
     };
     attempt.record(
         &p,
@@ -744,28 +768,94 @@ async fn respond(
     ([(header::CONTENT_TYPE, "application/json")], out).into_response()
 }
 
-/// Forwards SSE bytes unchanged while reading usage from complete `data:` lines.
+/// How upstream SSE lines become client SSE bytes.
+enum Conv {
+    Pass,
+    ToResponses(Box<ChatToResponses>),
+    ToChat(Box<CodexToChat>),
+}
+
+impl Conv {
+    fn new(endpoint: Endpoint, kind: Kind, model: &str, client: &Value) -> Conv {
+        match (endpoint, kind) {
+            (Endpoint::Responses, Kind::Compat) => {
+                Conv::ToResponses(Box::new(ChatToResponses::new(model, client)))
+            }
+            (Endpoint::Chat, Kind::Codex) => {
+                Conv::ToChat(Box::new(CodexToChat::new(model, client)))
+            }
+            _ => Conv::Pass,
+        }
+    }
+
+    fn line(&mut self, line: &[u8], out: &mut Vec<u8>) {
+        let data = line.strip_prefix(b"data:").map(<[u8]>::trim_ascii);
+        match (self, data) {
+            (Conv::Pass, _) => out.extend_from_slice(line),
+            (Conv::ToResponses(t), Some(d)) => t
+                .on_data(d)
+                .iter()
+                .for_each(|e| out.extend_from_slice(e.as_bytes())),
+            (Conv::ToChat(t), Some(d)) => t
+                .on_data(d)
+                .iter()
+                .for_each(|v| out.extend_from_slice(format!("data: {v}\n\n").as_bytes())),
+            _ => {}
+        }
+    }
+
+    fn end(&mut self, out: &mut Vec<u8>) {
+        match self {
+            Conv::Pass => {}
+            Conv::ToResponses(t) => t
+                .finish()
+                .iter()
+                .for_each(|e| out.extend_from_slice(e.as_bytes())),
+            Conv::ToChat(_) => out.extend_from_slice(b"data: [DONE]\n\n"),
+        }
+    }
+}
+
+/// Reads usage from complete upstream `data:` lines and converts them for the client.
 struct Tap {
     inner: BoxStream<'static, reqwest::Result<Bytes>>,
     line: Vec<u8>,
     tokens: Option<Tokens>,
     model: String,
     first: Option<Instant>,
+    conv: Conv,
+    ended: bool,
 }
 
 impl Tap {
-    fn feed(&mut self, chunk: &[u8]) {
+    fn take_line(&mut self, out: &mut Vec<u8>) {
+        if let Some(data) = self.line.strip_prefix(b"data:")
+            && let Ok(v) = serde_json::from_slice::<Value>(data.trim_ascii())
+        {
+            scan(&v, &mut self.tokens, &mut self.model);
+        }
+        self.conv.line(&self.line, out);
+        self.line.clear();
+    }
+
+    fn feed(&mut self, chunk: &[u8]) -> Vec<u8> {
+        let mut out = vec![];
         for part in chunk.split_inclusive(|b| *b == b'\n') {
             self.line.extend_from_slice(part);
             if self.line.ends_with(b"\n") {
-                if let Some(data) = self.line.strip_prefix(b"data:")
-                    && let Ok(v) = serde_json::from_slice::<Value>(data.trim_ascii())
-                {
-                    scan(&v, &mut self.tokens, &mut self.model);
-                }
-                self.line.clear();
+                self.take_line(&mut out);
             }
         }
+        out
+    }
+
+    fn end(&mut self) -> Vec<u8> {
+        let mut out = vec![];
+        if !self.line.is_empty() {
+            self.take_line(&mut out);
+        }
+        self.conv.end(&mut out);
+        out
     }
 }
 
@@ -793,22 +883,31 @@ impl Recording {
 impl Stream for Recording {
     type Item = reqwest::Result<Bytes>;
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let polled = self.tap.inner.poll_next_unpin(cx);
-        match &polled {
-            Poll::Ready(Some(Ok(chunk))) => {
-                let chunk = chunk.clone();
-                self.tap.first.get_or_insert_with(Instant::now);
-                self.tap.feed(&chunk);
+        loop {
+            if self.tap.ended {
+                return Poll::Ready(None);
             }
-            Poll::Ready(Some(Err(_))) => {
-                self.finish(true);
+            match ready!(self.tap.inner.poll_next_unpin(cx)) {
+                Some(Ok(chunk)) => {
+                    self.tap.first.get_or_insert_with(Instant::now);
+                    let out = self.tap.feed(&chunk);
+                    if !out.is_empty() {
+                        return Poll::Ready(Some(Ok(Bytes::from(out))));
+                    }
+                }
+                Some(Err(err)) => {
+                    self.tap.ended = true;
+                    self.finish(true);
+                    return Poll::Ready(Some(Err(err)));
+                }
+                None => {
+                    self.tap.ended = true;
+                    let out = self.tap.end();
+                    self.finish(false);
+                    return Poll::Ready((!out.is_empty()).then(|| Ok(Bytes::from(out))));
+                }
             }
-            Poll::Ready(None) => {
-                self.finish(false);
-            }
-            Poll::Pending => {}
         }
-        polled
     }
 }
 

@@ -1,0 +1,1102 @@
+[
+ {
+  "name": "r2c simple",
+  "kind": "responses_to_chat_request",
+  "model": "m",
+  "stream": true,
+  "request": {
+   "model": "m",
+   "instructions": "Be brief.",
+   "input": "Hello",
+   "max_output_tokens": 100,
+   "temperature": 0.2,
+   "top_p": 0.9,
+   "reasoning": {
+    "effort": "high"
+   },
+   "stream": true
+  }
+ },
+ {
+  "name": "r2c messages",
+  "kind": "responses_to_chat_request",
+  "model": "m",
+  "stream": false,
+  "request": {
+   "model": "m",
+   "input": [
+    {
+     "type": "message",
+     "role": "developer",
+     "content": [
+      {
+       "type": "input_text",
+       "text": "dev rules"
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "input_text",
+       "text": "What is in this image?"
+      },
+      {
+       "type": "input_image",
+       "image_url": "https://example.com/a.png",
+       "detail": "high"
+      }
+     ]
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "content": [
+      {
+       "type": "output_text",
+       "text": "A cat."
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": "Thanks"
+    }
+   ]
+  }
+ },
+ {
+  "name": "r2c tools",
+  "kind": "responses_to_chat_request",
+  "model": "m",
+  "stream": false,
+  "request": {
+   "model": "m",
+   "tools": [
+    {
+     "type": "function",
+     "name": "get_weather",
+     "description": "Weather",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ],
+   "tool_choice": "auto",
+   "parallel_tool_calls": false,
+   "input": [
+    {
+     "role": "user",
+     "content": "Weather in Paris and Rome?"
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_1",
+     "name": "get_weather",
+     "arguments": "{\"city\":\"Paris\"}"
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_2",
+     "name": "get_weather",
+     "arguments": "{\"city\":\"Rome\"}"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_1",
+     "output": "sunny"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_2",
+     "output": "rain"
+    }
+   ]
+  }
+ },
+ {
+  "name": "r2c named tool choice + json schema",
+  "kind": "responses_to_chat_request",
+  "model": "m",
+  "stream": false,
+  "request": {
+   "model": "m",
+   "tools": [
+    {
+     "type": "function",
+     "name": "get_weather",
+     "description": "Weather",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ],
+   "tool_choice": {
+    "type": "function",
+    "name": "get_weather"
+   },
+   "input": "x",
+   "text": {
+    "format": {
+     "type": "json_schema",
+     "name": "answer",
+     "schema": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "string"
+       }
+      }
+     },
+     "strict": true
+    }
+   }
+  }
+ },
+ {
+  "name": "c2x simple",
+  "kind": "chat_to_codex_request",
+  "model": "gpt-5",
+  "stream": false,
+  "request": {
+   "model": "gpt-5",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Be brief."
+    },
+    {
+     "role": "user",
+     "content": "Hello"
+    }
+   ],
+   "reasoning_effort": "low",
+   "max_tokens": 50
+  }
+ },
+ {
+  "name": "c2x multimodal",
+  "kind": "chat_to_codex_request",
+  "model": "gpt-5",
+  "stream": true,
+  "request": {
+   "model": "gpt-5",
+   "stream": true,
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "Describe"
+      },
+      {
+       "type": "image_url",
+       "image_url": {
+        "url": "data:image/png;base64,AAAA"
+       }
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": "A dot."
+    },
+    {
+     "role": "user",
+     "content": "More"
+    }
+   ]
+  }
+ },
+ {
+  "name": "c2x tools",
+  "kind": "chat_to_codex_request",
+  "model": "gpt-5",
+  "stream": false,
+  "request": {
+   "model": "gpt-5",
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "get_weather",
+      "description": "Weather",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ]
+      }
+     }
+    }
+   ],
+   "tool_choice": "auto",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Weather in Paris?"
+    },
+    {
+     "role": "assistant",
+     "content": null,
+     "tool_calls": [
+      {
+       "id": "call_1",
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "arguments": "{\"city\":\"Paris\"}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call_1",
+     "content": "sunny"
+    }
+   ]
+  }
+ },
+ {
+  "name": "c2x tool choice + json schema",
+  "kind": "chat_to_codex_request",
+  "model": "gpt-5",
+  "stream": false,
+  "request": {
+   "model": "gpt-5",
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "get_weather",
+      "description": "Weather",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ]
+      }
+     }
+    }
+   ],
+   "tool_choice": {
+    "type": "function",
+    "function": {
+     "name": "get_weather"
+    }
+   },
+   "parallel_tool_calls": false,
+   "response_format": {
+    "type": "json_schema",
+    "json_schema": {
+     "name": "answer",
+     "schema": {
+      "type": "object"
+     },
+     "strict": true
+    }
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "c2r stream text",
+  "kind": "chat_to_responses_stream",
+  "model": "m",
+  "request": {
+   "model": "m",
+   "input": "hi",
+   "stream": true
+  },
+  "chunks": [
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": \"\"}, \"finish_reason\": null}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"Hel\"}, \"finish_reason\": null}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"lo\"}, \"finish_reason\": null}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"stop\"}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [], \"usage\": {\"prompt_tokens\": 10, \"completion_tokens\": 5, \"total_tokens\": 15, \"prompt_tokens_details\": {\"cached_tokens\": 2}, \"completion_tokens_details\": {\"reasoning_tokens\": 1}}}",
+   "data: [DONE]"
+  ]
+ },
+ {
+  "name": "c2r stream tools",
+  "kind": "chat_to_responses_stream",
+  "model": "m",
+  "request": {
+   "model": "m",
+   "input": "hi",
+   "stream": true,
+   "tools": [
+    {
+     "type": "function",
+     "name": "get_weather",
+     "description": "Weather",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chunks": [
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"tool_calls\": [{\"index\": 0, \"id\": \"call_1\", \"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"arguments\": \"\"}}]}, \"finish_reason\": null}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"function\": {\"arguments\": \"{\\\"city\\\":\"}}]}, \"finish_reason\": null}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"function\": {\"arguments\": \"\\\"Paris\\\"}\"}}]}, \"finish_reason\": null}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"tool_calls\"}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [], \"usage\": {\"prompt_tokens\": 10, \"completion_tokens\": 5, \"total_tokens\": 15, \"prompt_tokens_details\": {\"cached_tokens\": 2}, \"completion_tokens_details\": {\"reasoning_tokens\": 1}}}",
+   "data: [DONE]"
+  ]
+ },
+ {
+  "name": "c2r stream reasoning",
+  "kind": "chat_to_responses_stream",
+  "model": "m",
+  "request": {
+   "model": "m",
+   "input": "hi",
+   "stream": true
+  },
+  "chunks": [
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"reasoning_content\": \"think\"}, \"finish_reason\": null}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {\"reasoning_content\": \"ing\"}, \"finish_reason\": null}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"Done\"}, \"finish_reason\": null}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"stop\"}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [], \"usage\": {\"prompt_tokens\": 10, \"completion_tokens\": 5, \"total_tokens\": 15, \"prompt_tokens_details\": {\"cached_tokens\": 2}, \"completion_tokens_details\": {\"reasoning_tokens\": 1}}}",
+   "data: [DONE]"
+  ]
+ },
+ {
+  "name": "c2r stream length",
+  "kind": "chat_to_responses_stream",
+  "model": "m",
+  "request": {
+   "model": "m",
+   "input": "hi",
+   "stream": true
+  },
+  "chunks": [
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": \"cut\"}, \"finish_reason\": null}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"length\"}]}",
+   "data: [DONE]"
+  ]
+ },
+ {
+  "name": "c2r nonstream text",
+  "kind": "chat_to_responses_nonstream",
+  "model": "m",
+  "request": {
+   "model": "m",
+   "input": "hi"
+  },
+  "body": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "m-up",
+   "choices": [
+    {
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "content": "Hello"
+     },
+     "finish_reason": "stop"
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 10,
+    "completion_tokens": 5,
+    "total_tokens": 15,
+    "prompt_tokens_details": {
+     "cached_tokens": 2
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "c2r nonstream tools",
+  "kind": "chat_to_responses_nonstream",
+  "model": "m",
+  "request": {
+   "model": "m",
+   "input": "hi",
+   "tools": [
+    {
+     "type": "function",
+     "name": "get_weather",
+     "description": "Weather",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "body": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "m-up",
+   "choices": [
+    {
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{\"city\":\"Paris\"}"
+        }
+       }
+      ]
+     },
+     "finish_reason": "tool_calls"
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 10,
+    "completion_tokens": 5,
+    "total_tokens": 15,
+    "prompt_tokens_details": {
+     "cached_tokens": 2
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "c2r nonstream reasoning",
+  "kind": "chat_to_responses_nonstream",
+  "model": "m",
+  "request": {
+   "model": "m",
+   "input": "hi"
+  },
+  "body": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "m-up",
+   "choices": [
+    {
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "content": "Hi",
+      "reasoning_content": "thought"
+     },
+     "finish_reason": "stop"
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 10,
+    "completion_tokens": 5,
+    "total_tokens": 15,
+    "prompt_tokens_details": {
+     "cached_tokens": 2
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "x2c stream text",
+  "kind": "codex_to_chat_stream",
+  "model": "gpt-5",
+  "request": {
+   "model": "gpt-5",
+   "messages": [
+    {
+     "role": "user",
+     "content": "hi"
+    }
+   ],
+   "stream": true
+  },
+  "chunks": [
+   "data: {\"type\": \"response.created\", \"response\": {\"id\": \"resp_1\", \"object\": \"response\", \"created_at\": 1700000000, \"model\": \"gpt-5-up\", \"status\": \"in_progress\", \"output\": []}}",
+   "data: {\"type\": \"response.output_item.added\", \"output_index\": 0, \"item\": {\"id\": \"msg_1\", \"type\": \"message\", \"role\": \"assistant\", \"status\": \"in_progress\", \"content\": []}}",
+   "data: {\"type\": \"response.output_text.delta\", \"item_id\": \"msg_1\", \"output_index\": 0, \"content_index\": 0, \"delta\": \"Hel\"}",
+   "data: {\"type\": \"response.output_text.delta\", \"item_id\": \"msg_1\", \"output_index\": 0, \"content_index\": 0, \"delta\": \"lo\"}",
+   "data: {\"type\": \"response.output_text.done\", \"item_id\": \"msg_1\", \"output_index\": 0, \"content_index\": 0, \"text\": \"Hello\"}",
+   "data: {\"type\": \"response.output_item.done\", \"output_index\": 0, \"item\": {\"id\": \"msg_1\", \"type\": \"message\", \"role\": \"assistant\", \"status\": \"completed\", \"content\": [{\"type\": \"output_text\", \"text\": \"Hello\", \"annotations\": []}]}}",
+   "data: {\"type\": \"response.completed\", \"response\": {\"id\": \"resp_1\", \"object\": \"response\", \"created_at\": 1700000000, \"model\": \"gpt-5-up\", \"status\": \"completed\", \"output\": [{\"id\": \"msg_1\", \"type\": \"message\", \"role\": \"assistant\", \"status\": \"completed\", \"content\": [{\"type\": \"output_text\", \"text\": \"Hello\", \"annotations\": []}]}], \"usage\": {\"input_tokens\": 10, \"input_tokens_details\": {\"cached_tokens\": 2}, \"output_tokens\": 5, \"output_tokens_details\": {\"reasoning_tokens\": 1}, \"total_tokens\": 15}}}"
+  ]
+ },
+ {
+  "name": "x2c stream tool",
+  "kind": "codex_to_chat_stream",
+  "model": "gpt-5",
+  "request": {
+   "model": "gpt-5",
+   "messages": [
+    {
+     "role": "user",
+     "content": "hi"
+    }
+   ],
+   "stream": true,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "get_weather",
+      "description": "Weather",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "chunks": [
+   "data: {\"type\": \"response.created\", \"response\": {\"id\": \"resp_1\", \"object\": \"response\", \"created_at\": 1700000000, \"model\": \"gpt-5-up\", \"status\": \"in_progress\", \"output\": []}}",
+   "data: {\"type\": \"response.output_item.added\", \"output_index\": 0, \"item\": {\"id\": \"fc_1\", \"type\": \"function_call\", \"call_id\": \"call_1\", \"name\": \"get_weather\", \"arguments\": \"\", \"status\": \"in_progress\"}}",
+   "data: {\"type\": \"response.function_call_arguments.delta\", \"item_id\": \"fc_1\", \"output_index\": 0, \"delta\": \"{\\\"city\\\":\"}",
+   "data: {\"type\": \"response.function_call_arguments.delta\", \"item_id\": \"fc_1\", \"output_index\": 0, \"delta\": \"\\\"Paris\\\"}\"}",
+   "data: {\"type\": \"response.function_call_arguments.done\", \"item_id\": \"fc_1\", \"output_index\": 0, \"arguments\": \"{\\\"city\\\":\\\"Paris\\\"}\"}",
+   "data: {\"type\": \"response.output_item.done\", \"output_index\": 0, \"item\": {\"id\": \"fc_1\", \"type\": \"function_call\", \"call_id\": \"call_1\", \"name\": \"get_weather\", \"arguments\": \"{\\\"city\\\":\\\"Paris\\\"}\", \"status\": \"completed\"}}",
+   "data: {\"type\": \"response.completed\", \"response\": {\"id\": \"resp_1\", \"object\": \"response\", \"created_at\": 1700000000, \"model\": \"gpt-5-up\", \"status\": \"completed\", \"output\": [{\"id\": \"fc_1\", \"type\": \"function_call\", \"call_id\": \"call_1\", \"name\": \"get_weather\", \"arguments\": \"{\\\"city\\\":\\\"Paris\\\"}\", \"status\": \"completed\"}], \"usage\": {\"input_tokens\": 10, \"input_tokens_details\": {\"cached_tokens\": 2}, \"output_tokens\": 5, \"output_tokens_details\": {\"reasoning_tokens\": 1}, \"total_tokens\": 15}}}"
+  ]
+ },
+ {
+  "name": "x2c stream reasoning",
+  "kind": "codex_to_chat_stream",
+  "model": "gpt-5",
+  "request": {
+   "model": "gpt-5",
+   "messages": [
+    {
+     "role": "user",
+     "content": "hi"
+    }
+   ],
+   "stream": true
+  },
+  "chunks": [
+   "data: {\"type\": \"response.created\", \"response\": {\"id\": \"resp_1\", \"object\": \"response\", \"created_at\": 1700000000, \"model\": \"gpt-5-up\", \"status\": \"in_progress\", \"output\": []}}",
+   "data: {\"type\": \"response.output_item.added\", \"output_index\": 0, \"item\": {\"id\": \"rs_1\", \"type\": \"reasoning\", \"summary\": []}}",
+   "data: {\"type\": \"response.reasoning_summary_text.delta\", \"item_id\": \"rs_1\", \"output_index\": 0, \"summary_index\": 0, \"delta\": \"think\"}",
+   "data: {\"type\": \"response.reasoning_summary_text.done\", \"item_id\": \"rs_1\", \"output_index\": 0, \"summary_index\": 0, \"text\": \"think\"}",
+   "data: {\"type\": \"response.output_item.done\", \"output_index\": 0, \"item\": {\"id\": \"rs_1\", \"type\": \"reasoning\", \"summary\": [{\"type\": \"summary_text\", \"text\": \"thinking\"}]}}",
+   "data: {\"type\": \"response.output_item.added\", \"output_index\": 1, \"item\": {\"id\": \"msg_1\", \"type\": \"message\", \"role\": \"assistant\", \"status\": \"in_progress\", \"content\": []}}",
+   "data: {\"type\": \"response.output_text.delta\", \"item_id\": \"msg_1\", \"output_index\": 1, \"content_index\": 0, \"delta\": \"Hello\"}",
+   "data: {\"type\": \"response.output_item.done\", \"output_index\": 1, \"item\": {\"id\": \"msg_1\", \"type\": \"message\", \"role\": \"assistant\", \"status\": \"completed\", \"content\": [{\"type\": \"output_text\", \"text\": \"Hello\", \"annotations\": []}]}}",
+   "data: {\"type\": \"response.completed\", \"response\": {\"id\": \"resp_1\", \"object\": \"response\", \"created_at\": 1700000000, \"model\": \"gpt-5-up\", \"status\": \"completed\", \"output\": [{\"id\": \"rs_1\", \"type\": \"reasoning\", \"summary\": [{\"type\": \"summary_text\", \"text\": \"thinking\"}]}, {\"id\": \"msg_1\", \"type\": \"message\", \"role\": \"assistant\", \"status\": \"completed\", \"content\": [{\"type\": \"output_text\", \"text\": \"Hello\", \"annotations\": []}]}], \"usage\": {\"input_tokens\": 10, \"input_tokens_details\": {\"cached_tokens\": 2}, \"output_tokens\": 5, \"output_tokens_details\": {\"reasoning_tokens\": 1}, \"total_tokens\": 15}}}"
+  ]
+ },
+ {
+  "name": "x2c nonstream text",
+  "kind": "codex_to_chat_nonstream",
+  "model": "gpt-5",
+  "request": {
+   "model": "gpt-5",
+   "messages": [
+    {
+     "role": "user",
+     "content": "hi"
+    }
+   ],
+   "stream": false
+  },
+  "body": {
+   "type": "response.completed",
+   "response": {
+    "id": "resp_1",
+    "object": "response",
+    "created_at": 1700000000,
+    "model": "gpt-5-up",
+    "status": "completed",
+    "output": [
+     {
+      "id": "msg_1",
+      "type": "message",
+      "role": "assistant",
+      "status": "completed",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "Hello",
+        "annotations": []
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 10,
+     "input_tokens_details": {
+      "cached_tokens": 2
+     },
+     "output_tokens": 5,
+     "output_tokens_details": {
+      "reasoning_tokens": 1
+     },
+     "total_tokens": 15
+    }
+   }
+  }
+ },
+ {
+  "name": "x2c nonstream tool+reasoning",
+  "kind": "codex_to_chat_nonstream",
+  "model": "gpt-5",
+  "request": {
+   "model": "gpt-5",
+   "messages": [
+    {
+     "role": "user",
+     "content": "hi"
+    }
+   ],
+   "stream": false,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "get_weather",
+      "description": "Weather",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "body": {
+   "type": "response.completed",
+   "response": {
+    "id": "resp_1",
+    "object": "response",
+    "created_at": 1700000000,
+    "model": "gpt-5-up",
+    "status": "completed",
+    "output": [
+     {
+      "id": "rs_1",
+      "type": "reasoning",
+      "summary": [
+       {
+        "type": "summary_text",
+        "text": "thinking"
+       }
+      ]
+     },
+     {
+      "id": "fc_1",
+      "type": "function_call",
+      "call_id": "call_1",
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Paris\"}",
+      "status": "completed"
+     }
+    ],
+    "usage": {
+     "input_tokens": 10,
+     "input_tokens_details": {
+      "cached_tokens": 2
+     },
+     "output_tokens": 5,
+     "output_tokens_details": {
+      "reasoning_tokens": 1
+     },
+     "total_tokens": 15
+    }
+   }
+  }
+ },
+ {
+  "name": "edge r2c custom tool",
+  "kind": "responses_to_chat_request",
+  "model": "m",
+  "stream": false,
+  "request": {
+   "model": "m",
+   "tools": [
+    {
+     "type": "custom",
+     "name": "apply_patch",
+     "description": "Patch files",
+     "format": {
+      "type": "grammar",
+      "syntax": "lark",
+      "definition": "start: x"
+     }
+    }
+   ],
+   "input": [
+    {
+     "role": "user",
+     "content": "fix"
+    },
+    {
+     "type": "custom_tool_call",
+     "call_id": "c1",
+     "name": "apply_patch",
+     "input": "*** Begin Patch"
+    },
+    {
+     "type": "custom_tool_call_output",
+     "call_id": "c1",
+     "output": "ok"
+    }
+   ]
+  }
+ },
+ {
+  "name": "edge r2c array tool output",
+  "kind": "responses_to_chat_request",
+  "model": "m",
+  "stream": false,
+  "request": {
+   "model": "m",
+   "input": [
+    {
+     "type": "function_call",
+     "call_id": "c1",
+     "name": "f",
+     "arguments": "{}"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "c1",
+     "output": [
+      {
+       "type": "input_text",
+       "text": "line1"
+      },
+      {
+       "type": "input_text",
+       "text": "line2"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "edge r2c reasoning history",
+  "kind": "responses_to_chat_request",
+  "model": "m",
+  "stream": false,
+  "request": {
+   "model": "m",
+   "input": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "type": "reasoning",
+     "id": "rs_1",
+     "summary": [
+      {
+       "type": "summary_text",
+       "text": "because"
+      }
+     ]
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "content": [
+      {
+       "type": "output_text",
+       "text": "a"
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": "next"
+    }
+   ]
+  }
+ },
+ {
+  "name": "edge r2c deferred user message",
+  "kind": "responses_to_chat_request",
+  "model": "m",
+  "stream": false,
+  "request": {
+   "model": "m",
+   "input": [
+    {
+     "type": "function_call",
+     "call_id": "c1",
+     "name": "f",
+     "arguments": "{}"
+    },
+    {
+     "role": "user",
+     "content": "meanwhile"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "c1",
+     "output": "done"
+    }
+   ]
+  }
+ },
+ {
+  "name": "edge c2x long tool name",
+  "kind": "chat_to_codex_request",
+  "model": "gpt-5",
+  "stream": false,
+  "request": {
+   "model": "gpt-5",
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "parameters": {
+       "type": "object"
+      }
+     }
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": "go"
+    }
+   ]
+  }
+ },
+ {
+  "name": "edge c2x tool content parts",
+  "kind": "chat_to_codex_request",
+  "model": "gpt-5",
+  "stream": false,
+  "request": {
+   "model": "gpt-5",
+   "messages": [
+    {
+     "role": "user",
+     "content": "go"
+    },
+    {
+     "role": "assistant",
+     "content": "calling",
+     "tool_calls": [
+      {
+       "id": "c1",
+       "type": "function",
+       "function": {
+        "name": "f",
+        "arguments": "{}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "c1",
+     "content": [
+      {
+       "type": "text",
+       "text": "r1"
+      },
+      {
+       "type": "text",
+       "text": "r2"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "edge c2r stream custom tool",
+  "kind": "chat_to_responses_stream",
+  "model": "m",
+  "request": {
+   "model": "m",
+   "input": "hi",
+   "stream": true,
+   "tools": [
+    {
+     "type": "custom",
+     "name": "apply_patch",
+     "description": "Patch",
+     "format": {
+      "type": "grammar",
+      "syntax": "lark",
+      "definition": "start: x"
+     }
+    }
+   ]
+  },
+  "chunks": [
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"tool_calls\": [{\"index\": 0, \"id\": \"call_9\", \"type\": \"function\", \"function\": {\"name\": \"apply_patch\", \"arguments\": \"\"}}]}, \"finish_reason\": null}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"function\": {\"arguments\": \"{\\\"input\\\":\\\"*** Begin Patch\\\\n*** End Patch\\\"}\"}}]}, \"finish_reason\": null}]}",
+   "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1700000000, \"model\": \"m-up\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"tool_calls\"}]}",
+   "data: [DONE]"
+  ]
+ },
+ {
+  "name": "edge c2r nonstream custom tool",
+  "kind": "chat_to_responses_nonstream",
+  "model": "m",
+  "request": {
+   "model": "m",
+   "input": "hi",
+   "stream": false,
+   "tools": [
+    {
+     "type": "custom",
+     "name": "apply_patch",
+     "description": "Patch",
+     "format": {
+      "type": "grammar",
+      "syntax": "lark",
+      "definition": "start: x"
+     }
+    }
+   ]
+  },
+  "body": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "m-up",
+   "choices": [
+    {
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_9",
+        "type": "function",
+        "function": {
+         "name": "apply_patch",
+         "arguments": "{\"input\":\"*** Begin Patch\\n*** End Patch\"}"
+        }
+       }
+      ]
+     },
+     "finish_reason": "tool_calls"
+    }
+   ]
+  }
+ },
+ {
+  "name": "edge x2c restores long tool name",
+  "kind": "codex_to_chat_nonstream",
+  "model": "gpt-5",
+  "request": {
+   "model": "gpt-5",
+   "messages": [
+    {
+     "role": "user",
+     "content": "x"
+    }
+   ],
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "mcp__server__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "parameters": {
+       "type": "object"
+      }
+     }
+    }
+   ]
+  },
+  "body": {
+   "type": "response.completed",
+   "response": {
+    "id": "resp_1",
+    "created_at": 1,
+    "model": "gpt-5",
+    "status": "completed",
+    "output": [
+     {
+      "type": "function_call",
+      "call_id": "c1",
+      "name": "mcp__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "arguments": "{}"
+     }
+    ]
+   }
+  }
+ }
+]

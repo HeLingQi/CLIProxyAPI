@@ -11,7 +11,7 @@ seen = []  # (path, authorization, body, headers)
 
 USAGE_CHAT = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
 USAGE_RESP = {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
-COMPLETED = {"id": "resp_1", "object": "response", "model": "gpt-up", "status": "completed", "output": [], "usage": USAGE_RESP}
+COMPLETED = {"id": "resp_1", "object": "response", "model": "gpt-up", "status": "completed", "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "hi"}]}], "usage": USAGE_RESP}
 
 
 class Upstream(BaseHTTPRequestHandler):
@@ -144,7 +144,27 @@ api-keys:
         status, raw = call("/v1/responses", {"model": "gpt-test", "input": "hi", "stream": True}, raw=True)
         assert status == 200 and b"response.completed" in raw
 
-        assert call("/v1/chat/completions", {"model": "gpt-test"})[0] == 404  # Codex model is not on the chat endpoint
+        # Cross-protocol: Chat client → Codex upstream, both modes.
+        seen.clear()
+        status, body = call("/v1/chat/completions", {"model": "gpt-test", "messages": [{"role": "user", "content": "hi"}]})
+        assert status == 200 and body["object"] == "chat.completion" and body["choices"][0]["message"]["content"] == "hi", body
+        assert body["usage"]["prompt_tokens"] == 10 and seen[0][2]["store"] is False and seen[0][2]["input"][0]["role"] == "user"
+        status, raw = call("/v1/chat/completions", {"model": "gpt-test", "stream": True, "messages": [{"role": "user", "content": "hi"}]}, raw=True)
+        frames = [l[6:] for l in raw.decode().split("\n") if l.startswith("data: ")]
+        assert status == 200 and frames[-1] == "[DONE]", raw
+        chunks = [json.loads(f) for f in frames[:-1]]
+        assert "".join(c["choices"][0]["delta"].get("content", "") for c in chunks) == "hi" and chunks[-1]["choices"][0]["finish_reason"] == "stop"
+
+        # Cross-protocol: Responses client → Chat upstream, both modes.
+        seen.clear()
+        status, body = call("/v1/responses", {"model": "fixture", "input": "hi", "instructions": "be brief"})
+        assert status == 200 and body["object"] == "response" and body["output"][0]["content"][0]["text"] == "hi", body
+        assert body["usage"]["input_tokens"] == 10 and seen[0][2]["messages"][0] == {"role": "system", "content": "be brief"}
+        status, raw = call("/v1/responses", {"model": "fixture", "input": "hi", "stream": True}, raw=True)
+        events = [l[7:] for l in raw.decode().split("\n") if l.startswith("event: ")]
+        assert status == 200 and events[0] == "response.created" and events[-1] == "response.completed", events
+        assert seen[-1][2]["stream_options"] == {"include_usage": True}
+
         assert call("/v1/chat/completions", {"model": "missing"})[0] == 404
 
         # Usage lands in SQLite and is priced like Go: alias "fixture" → 10×1.234567 + 5×5 = 37 micro-USD.
@@ -153,15 +173,15 @@ api-keys:
                                      headers={"Authorization": "Bearer test-only"})
         items = json.loads(urllib.request.urlopen(req).read())["items"]
         fresh = [e for e in items if e.get("auth_type") == "apikey"]
-        assert len(fresh) == 6, [(e["model"], e["failed"]) for e in fresh]
+        assert len(fresh) == 10, [(e["model"], e["failed"]) for e in fresh]
         ok_chat = [e for e in fresh if e.get("alias") == "fixture" and not e["failed"]]
-        assert len(ok_chat) == 3 and all(e["effective_cost_usd_micros"] == 37 and e["total_tokens"] == 15 for e in ok_chat), ok_chat
+        assert len(ok_chat) == 5 and all(e["effective_cost_usd_micros"] == 37 and e["total_tokens"] == 15 for e in ok_chat), ok_chat
         assert all(e["api_key_masked"] == "clie...-key" for e in fresh)
         failed = [e for e in fresh if e["failed"]]
         assert len(failed) == 1 and failed[0]["failure_status_code"] == 400
         codex = [e for e in fresh if e["provider"] == "codex"]
-        assert len(codex) == 2 and all(e["input_tokens"] == 10 and e["response_model"] == "gpt-up" for e in codex), codex
-        print("proxy: auth, models, failover, cooldown, streaming, codex aggregation, request faults, usage and pricing: OK")
+        assert len(codex) == 4 and all(e["input_tokens"] == 10 and e["response_model"] == "gpt-up" for e in codex), codex
+        print("proxy: auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage and pricing: OK")
     finally:
         server.terminate()
         server.wait(timeout=5)
