@@ -81,6 +81,8 @@ pub struct Routing {
     pub max_wait: Duration,
     pub disable_cooling: bool,
     pub transient: Option<Duration>,
+    pub session_affinity: bool,
+    pub affinity_ttl: Duration,
 }
 
 pub struct Config {
@@ -94,6 +96,8 @@ pub struct Config {
     pub proxy_url: String,
     pub body_limit: usize,
     pub auth_dir: PathBuf,
+    pub passthrough_headers: bool,
+    pub nonstream_keepalive: Duration,
 }
 
 #[derive(Deserialize)]
@@ -118,6 +122,34 @@ fn text(v: Option<&Yaml>) -> String {
         .unwrap_or_default()
         .trim()
         .to_owned()
+}
+
+/// Go duration strings such as "1h", "90s", "1h30m".
+fn duration(text: &str) -> Result<Duration> {
+    let mut total = 0f64;
+    let mut rest = text.trim();
+    ensure!(!rest.is_empty(), "empty duration");
+    while !rest.is_empty() {
+        let n = rest
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .with_context(|| format!("invalid duration {text:?}"))?;
+        let value: f64 = rest[..n]
+            .parse()
+            .with_context(|| format!("invalid duration {text:?}"))?;
+        let unit_len = rest[n..]
+            .find(|c: char| c.is_ascii_digit() || c == '.')
+            .unwrap_or(rest.len() - n);
+        total += value
+            * match &rest[n..n + unit_len] {
+                "h" => 3600.0,
+                "m" => 60.0,
+                "s" => 1.0,
+                "ms" => 0.001,
+                unit => bail!("invalid duration unit {unit:?}"),
+            };
+        rest = &rest[n + unit_len..];
+    }
+    Ok(Duration::from_secs_f64(total))
 }
 
 fn int(v: Option<&Yaml>, what: &str) -> Result<Option<i64>> {
@@ -332,6 +364,23 @@ pub fn load(path: &Path) -> Result<Config> {
             n if n < 0 => None,
             n => Some(Duration::from_secs(n as u64)),
         },
+        session_affinity: get(
+            &yaml,
+            &[&["routing", "session-affinity"], &["session-affinity"]],
+        )
+        .and_then(Yaml::as_bool)
+        .unwrap_or(false),
+        affinity_ttl: duration(
+            &Some(text(get(
+                &yaml,
+                &[
+                    &["routing", "session-affinity-ttl"],
+                    &["session-affinity-ttl"],
+                ],
+            )))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| "1h".into()),
+        )?,
     };
     let body_limit = int(
         get(&yaml, &[&["server", "max-request-body-bytes"]]),
@@ -350,6 +399,29 @@ pub fn load(path: &Path) -> Result<Config> {
         proxy_url: text(get(&yaml, &[&["requests", "proxy-url"], &["proxy-url"]])),
         body_limit,
         auth_dir,
+        passthrough_headers: get(
+            &yaml,
+            &[
+                &["requests", "passthrough-headers"],
+                &["passthrough-headers"],
+            ],
+        )
+        .and_then(Yaml::as_bool)
+        .unwrap_or(false),
+        nonstream_keepalive: Duration::from_secs(
+            int(
+                get(
+                    &yaml,
+                    &[
+                        &["requests", "nonstream-keepalive-interval"],
+                        &["nonstream-keepalive-interval"],
+                    ],
+                ),
+                "nonstream-keepalive-interval",
+            )?
+            .unwrap_or(0)
+            .max(0) as u64,
+        ),
     })
 }
 

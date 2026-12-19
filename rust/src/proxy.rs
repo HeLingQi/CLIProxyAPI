@@ -11,6 +11,7 @@ use axum::{
 use futures_util::{Stream, StreamExt, stream::BoxStream};
 use hyper::{HeaderMap, StatusCode, header};
 use serde_json::{Value, json};
+use sha2::Digest;
 use std::{
     collections::HashMap,
     pin::Pin,
@@ -58,6 +59,8 @@ pub struct Proxy {
     /// Keyed by (credential, upstream model); "" cools the whole credential.
     cooling: Mutex<HashMap<(usize, String), Cool>>,
     turns: Mutex<HashMap<String, u64>>,
+    /// (model, session) → (credential identity, expiry) when routing.session-affinity is on.
+    sessions: Mutex<HashMap<String, (String, Instant)>>,
     recorder: Arc<Recorder>,
 }
 
@@ -95,6 +98,7 @@ impl Live {
                 }
             }
         }
+        *next.sessions.lock().unwrap() = old.sessions.lock().unwrap().clone();
         *self.0.write().unwrap() = Arc::new(next);
     }
 }
@@ -144,6 +148,7 @@ impl Proxy {
             codex_models,
             cooling: Mutex::default(),
             turns: Mutex::default(),
+            sessions: Mutex::default(),
             recorder,
         })
     }
@@ -315,6 +320,137 @@ impl Proxy {
             .collect();
         json!({"object": "list", "data": data})
     }
+}
+
+/// Session key from explicit client signals (Go ExtractSessionID order), else a hash of the first user message.
+// shortcut: Go's LCP prefix matching and derived context identity (steps 10-11) are not ported.
+fn session_key(h: &HeaderMap, body: &Value) -> Option<String> {
+    let header = |n: &str| {
+        h.get(n)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    let field = |p: &str| {
+        body.pointer(p)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    let user_id = field("/metadata/user_id");
+    header("x-claude-code-session-id")
+        .or_else(|| {
+            user_id
+                .as_deref()
+                .and_then(|u| u.split_once("_session_"))
+                .map(|(_, s)| s.to_owned())
+        })
+        .or_else(|| header("session-id").or_else(|| header("session_id")))
+        .or_else(|| header("x-session-id"))
+        .or_else(|| header("x-session-affinity"))
+        .or_else(|| header("x-client-request-id"))
+        .or_else(|| field("/session_id").or_else(|| field("/sessionId")))
+        .or_else(|| {
+            field("/prompt_cache_key")
+                .or_else(|| field("/conversation"))
+                .or_else(|| field("/conversation/id"))
+        })
+        .or_else(|| user_id.clone().or_else(|| field("/conversation_id")))
+        .or_else(|| {
+            let first = match &body["input"] {
+                Value::String(t) => Some(Value::String(t.clone())),
+                _ => body["messages"]
+                    .as_array()
+                    .or(body["input"].as_array())
+                    .and_then(|m| m.iter().find(|x| x["role"] == "user"))
+                    .map(|m| m["content"].clone()),
+            }?;
+            let digest = format!("{:x}", sha2::Sha256::digest(first.to_string()));
+            Some(format!("msg:{}", &digest[..16]))
+        })
+}
+
+/// Go FilterUpstreamHeaders: hop-by-hop, connection-scoped, cookies, length/encoding, CORS, reserved and gateway headers stay behind.
+fn passthrough(src: &reqwest::header::HeaderMap) -> Vec<(header::HeaderName, header::HeaderValue)> {
+    const BLOCKED: [&str; 18] = [
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+        "set-cookie",
+        "content-length",
+        "content-encoding",
+        "access-control-allow-credentials",
+        "access-control-allow-headers",
+        "access-control-allow-methods",
+        "access-control-allow-origin",
+        "access-control-expose-headers",
+        "access-control-max-age",
+        "x-cpa-trace-id",
+    ];
+    const GATEWAYS: [&str; 6] = [
+        "x-litellm-",
+        "helicone-",
+        "x-portkey-",
+        "cf-aig-",
+        "x-kong-",
+        "x-bt-",
+    ];
+    let scoped: Vec<String> = src
+        .get_all(header::CONNECTION)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(|v| v.trim().to_ascii_lowercase())
+        .collect();
+    src.iter()
+        .filter(|(k, _)| {
+            let k = k.as_str();
+            !BLOCKED.contains(&k)
+                && !scoped.iter().any(|s| s == k)
+                && !GATEWAYS.iter().any(|g| k.starts_with(g))
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
+/// Sends blank lines every `every` while a non-streaming response is pending, so idle timeouts do not fire.
+fn keepalive(
+    inner: impl std::future::Future<Output = Response> + Send + 'static,
+    every: Duration,
+) -> Response {
+    struct Abort(tokio::task::JoinHandle<Response>);
+    impl Drop for Abort {
+        // A disconnected client cancels the upstream call.
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+    let task = Abort(tokio::spawn(inner));
+    let stream = futures_util::stream::unfold(Some(task), move |task| async move {
+        let mut task = task?;
+        tokio::select! {
+            done = &mut task.0 => {
+                let body = match done {
+                    Ok(r) => axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap_or_default(),
+                    Err(_) => Bytes::from_static(br#"{"error":{"message":"internal error","type":"server_error"}}"#),
+                };
+                Some((Ok::<_, std::io::Error>(body), None))
+            }
+            _ = tokio::time::sleep(every) => Some((Ok(Bytes::from_static(b"\n")), Some(task))),
+        }
+    });
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        Body::from_stream(stream),
+    )
+        .into_response()
 }
 
 fn excluded(patterns: &[String], model: &str) -> bool {
@@ -555,6 +691,33 @@ fn retry_after(h: &reqwest::header::HeaderMap) -> Option<Duration> {
 }
 
 async fn forward(p: Arc<Proxy>, endpoint: Endpoint, req: Request) -> Response {
+    let every = p.cfg.nonstream_keepalive;
+    if every.is_zero() {
+        return forward_inner(p, endpoint, req).await;
+    }
+    // The body decides streaming; read it once and re-enter with a rebuilt request.
+    let (parts, body) = req.into_parts();
+    let limit = if p.cfg.body_limit == 0 {
+        usize::MAX
+    } else {
+        p.cfg.body_limit
+    };
+    let Ok(raw) = axum::body::to_bytes(body, limit).await else {
+        return error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "request body too large",
+            "invalid_request_error",
+        );
+    };
+    let stream = serde_json::from_slice::<Value>(&raw).is_ok_and(|v| v["stream"] == true);
+    let req = Request::from_parts(parts, Body::from(raw));
+    if stream {
+        return forward_inner(p, endpoint, req).await;
+    }
+    keepalive(forward_inner(p, endpoint, req), every)
+}
+
+async fn forward_inner(p: Arc<Proxy>, endpoint: Endpoint, req: Request) -> Response {
     let client_key = req
         .extensions()
         .get::<ClientKey>()
@@ -593,7 +756,29 @@ async fn forward(p: Arc<Proxy>, endpoint: Endpoint, req: Request) -> Response {
     };
     let client_stream = body["stream"] == true;
     let (base, effort) = split_suffix(&requested);
-    let cands = p.candidates(base);
+    let mut cands = p.candidates(base);
+    let session = if p.cfg.routing.session_affinity {
+        session_key(&headers, &body).map(|s| format!("{base}\u{0}{s}"))
+    } else {
+        None
+    };
+    if let Some(key) = &session {
+        let bound = p
+            .sessions
+            .lock()
+            .unwrap()
+            .get(key)
+            .filter(|(_, until)| *until > Instant::now())
+            .map(|(id, _)| id.clone());
+        if let Some(pos) = bound.and_then(|id| {
+            cands
+                .iter()
+                .position(|(i, _)| p.cfg.creds[*i].identity() == id)
+        }) {
+            let c = cands.remove(pos);
+            cands.insert(0, c);
+        }
+    }
     if cands.is_empty() {
         return error(
             StatusCode::NOT_FOUND,
@@ -652,6 +837,15 @@ async fn forward(p: Arc<Proxy>, endpoint: Endpoint, req: Request) -> Response {
                     last = Some((502, Bytes::from_static(br#"{"error":{"message":"upstream request failed","type":"upstream_error"}}"#)));
                 }
                 Ok(resp) if resp.status().is_success() => {
+                    if let Some(key) = session {
+                        let mut sessions = p.sessions.lock().unwrap();
+                        let now = Instant::now();
+                        // shortcut: expired bindings are pruned only when the table grows large; fine at expected session counts.
+                        if sessions.len() > 10_000 {
+                            sessions.retain(|_, (_, until)| *until > now);
+                        }
+                        sessions.insert(key, (c.identity(), now + p.cfg.routing.affinity_ttl));
+                    }
                     let conv = Conv::new(endpoint, c.kind, base, &body);
                     return respond(
                         p.clone(),
@@ -765,6 +959,29 @@ fn scan(v: &Value, tokens: &mut Option<Tokens>, model: &mut String) {
 }
 
 async fn respond(
+    p: Arc<Proxy>,
+    attempt: Attempt,
+    conv: Conv,
+    client_stream: bool,
+    resp: reqwest::Response,
+    up_body: &Value,
+    client: &Value,
+) -> Response {
+    let extra = if p.cfg.passthrough_headers {
+        passthrough(resp.headers())
+    } else {
+        vec![]
+    };
+    let mut out = respond_body(p, attempt, conv, client_stream, resp, up_body, client).await;
+    for (k, v) in extra {
+        if !out.headers().contains_key(&k) {
+            out.headers_mut().insert(k, v);
+        }
+    }
+    out
+}
+
+async fn respond_body(
     p: Arc<Proxy>,
     attempt: Attempt,
     conv: Conv,

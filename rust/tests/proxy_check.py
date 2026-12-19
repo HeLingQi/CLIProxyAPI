@@ -46,6 +46,8 @@ class Upstream(BaseHTTPRequestHandler):
             return self.send(429, {"error": {"message": "slow down"}}, extra=[("Retry-After", "600")])
         if "trigger400" in json.dumps(body):
             return self.send(400, {"error": {"message": "context_length_exceeded"}})
+        if "slow" in json.dumps(body):
+            time.sleep(2.5)
         if self.path == "/v1/chat/completions":
             if body.get("stream"):
                 chunks = [{"id": "c1", "model": body["model"], "choices": [{"delta": {"content": "hi"}}]},
@@ -53,7 +55,8 @@ class Upstream(BaseHTTPRequestHandler):
                 sse = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
                 return self.send(200, sse.encode(), "text/event-stream")
             return self.send(200, {"id": "c1", "object": "chat.completion", "model": body["model"],
-                                   "choices": [{"message": {"role": "assistant", "content": "hi"}}], "usage": USAGE_CHAT})
+                                   "choices": [{"message": {"role": "assistant", "content": "hi"}}], "usage": USAGE_CHAT},
+                             extra=[("X-Upstream-Trace", "t1"), ("Set-Cookie", "a=b"), ("X-Litellm-Cost", "1")])
         if self.path == "/codex/responses":
             events = [{"type": "response.created", "response": {"id": "resp_1"}},
                       {"type": "response.output_text.delta", "delta": "hi"},
@@ -81,6 +84,7 @@ server: {{host: 127.0.0.1, port: {port}}}
 management: {{secret-key: test-only}}
 access: {{api-keys: [client-test-key]}}
 oauth: {{auth-dir: auths}}
+requests: {{passthrough-headers: true}}
 routing: {{strategy: fill-first, retry: {{request-retry: 1, max-retry-interval: 0}}}}
 api-keys:
   openai-compatibility:
@@ -101,10 +105,10 @@ api-keys:
     subprocess.run([binary, "--import-bbolt", kv], check=True, stdout=subprocess.DEVNULL)
     server = subprocess.Popen([binary], env={**os.environ, "CLIPROXY_TEST_CODEX_TOKEN_URL": f"{base}/oauth/token"})
 
-    def call(path, body=None, key="client-test-key", raw=False):
+    def call(path, body=None, key="client-test-key", raw=False, headers=None):
         req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method="POST" if body is not None else "GET",
                                      data=None if body is None else json.dumps(body).encode(),
-                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", **(headers or {})})
         try:
             with urllib.request.urlopen(req, timeout=10) as r:
                 data = r.read()
@@ -151,6 +155,12 @@ api-keys:
         status, raw = call("/v1/chat/completions", {"model": "fixture", "stream": True, "messages": []}, raw=True)
         assert status == 200 and raw.endswith(b"data: [DONE]\n\n"), raw
         assert seen[0][2]["stream_options"] == {"include_usage": True}
+
+        # Response header passthrough uses Go's filter.
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions", data=json.dumps({"model": "fixture", "messages": []}).encode(),
+                                     headers={"Authorization": "Bearer client-test-key", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req) as r:
+            assert r.headers["X-Upstream-Trace"] == "t1" and r.headers["Set-Cookie"] is None and r.headers["X-Litellm-Cost"] is None, dict(r.headers)
 
         # Request faults return at once: no failover, no cooldown.
         seen.clear()
@@ -205,9 +215,9 @@ api-keys:
                                      headers={"Authorization": "Bearer test-only"})
         items = json.loads(urllib.request.urlopen(req).read())["items"]
         fresh = [e for e in items if e.get("auth_type") == "apikey"]
-        assert len(fresh) == 10, [(e["model"], e["failed"]) for e in fresh]
+        assert len(fresh) == 11, [(e["model"], e["failed"]) for e in fresh]
         ok_chat = [e for e in fresh if e.get("alias") == "fixture" and not e["failed"]]
-        assert len(ok_chat) == 5 and all(e["effective_cost_usd_micros"] == 37 and e["total_tokens"] == 15 for e in ok_chat), ok_chat
+        assert len(ok_chat) == 6 and all(e["effective_cost_usd_micros"] == 37 and e["total_tokens"] == 15 for e in ok_chat), ok_chat
         assert all(e["api_key_masked"] == "clie...-key" for e in fresh)
         failed = [e for e in fresh if e["failed"]]
         assert len(failed) == 1 and failed[0]["failure_status_code"] == 400
@@ -251,9 +261,28 @@ api-keys:
             return seen and seen[0][1] == "Bearer ext-access"
         assert wait_for(uses_ext), seen
 
+        # Session affinity (round-robin) and non-stream keepalive after another reload.
+        cfg.write_text(original.replace("strategy: fill-first", "strategy: round-robin, session-affinity: true")
+                       .replace("keys: [{api-key: bad-key}, {api-key: good-key}]", "keys: [{api-key: good-key}, {api-key: good-key-2}]")
+                       .replace("requests: {passthrough-headers: true}", "requests: {passthrough-headers: true, nonstream-keepalive-interval: 1}"))
+        def keys_for(n, session):
+            used = []
+            for i in range(n):
+                seen.clear()
+                call("/v1/chat/completions", {"model": "fixture", "messages": [{"role": "user", "content": f"q{i}-{time.time()}"}]},
+                     headers={"X-Session-ID": session} if session else None)
+                used.append(seen[0][1])
+            return used
+        assert wait_for(lambda: "Bearer good-key-2" in keys_for(2, None)), "reload with round-robin did not happen"
+        assert len(set(keys_for(4, "s1"))) == 1
+        assert set(keys_for(4, None)) == {"Bearer good-key", "Bearer good-key-2"}
+        status, raw = call("/v1/chat/completions", {"model": "fixture", "messages": [{"role": "user", "content": "slow"}]}, raw=True)
+        assert status == 200 and raw.startswith(b"\n") and json.loads(raw)["object"] == "chat.completion", raw[:80]
+        cfg.write_text(original)
+
         oauth = [e for e in items if e.get("auth_type") == "oauth"]
         assert len(oauth) == 1 and oauth[0]["auth_id"] == "codex-test.json", oauth
-        print("proxy: hot reload, oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage, base and expression pricing: OK")
+        print("proxy: session affinity, header passthrough, keepalive, hot reload, oauth refresh and rotation, auth, models, failover, cooldown, streaming, codex aggregation, cross-protocol translation, request faults, usage, base and expression pricing: OK")
     finally:
         server.terminate()
         server.wait(timeout=5)
